@@ -4,6 +4,8 @@ import {
   CreateProjectSchema,
   Id,
   IssueSchema,
+  OpenProjectSchema,
+  OpenTargetSchema,
   PickFolderSchema,
   ProjectPromptSchema,
   ProjectSchema,
@@ -88,12 +90,30 @@ export const projectRoutes: FastifyPluginAsyncTypebox<{
     return { code: 502 as const, message: r };
   };
 
-  // Terminale sul PC del runner nella cartella del progetto: login, dati sensibili…
+  // Terminali e IDE del PC del runner con cui aprire la cartella di un progetto.
+  app.get(
+    '/api/open-targets',
+    {
+      schema: {
+        response: { 200: Type.Array(OpenTargetSchema), 409: Message, 502: Message, 504: Message },
+      },
+    },
+    async (_req, reply) => {
+      try {
+        return await hub.openTargets();
+      } catch (e) {
+        const { code, message } = runnerFailure(e);
+        return reply.code(code).send({ message });
+      }
+    },
+  );
+
   app.post(
-    '/api/projects/:id/terminal',
+    '/api/projects/:id/open',
     {
       schema: {
         params: Type.Object({ id: Id }),
+        body: OpenProjectSchema,
         response: { 204: Type.Null(), 409: Message, 422: Message, 502: Message, 504: Message },
       },
     },
@@ -102,7 +122,7 @@ export const projectRoutes: FastifyPluginAsyncTypebox<{
       if (path === undefined) return reply.callNotFound();
       if (!path) return reply.code(422).send({ message: 'Il progetto non ha cartella' });
       try {
-        await hub.openTerminal(path);
+        await hub.openTarget(path, req.body.target);
         return reply.code(204).send(null);
       } catch (e) {
         const { code, message } = runnerFailure(e);

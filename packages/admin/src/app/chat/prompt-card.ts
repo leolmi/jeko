@@ -10,13 +10,14 @@ import {
 import { FormsModule } from '@angular/forms';
 import type { Answer, PromptRecord } from '@jeko/shared';
 import { I18n, type I18nKey } from '../core/i18n';
+import { CopyButton } from '../ui/copy-button';
 import { Icon, type IconName } from '../ui/icon';
 import { Md } from '../ui/md';
 
 /** Una richiesta all'utente nel filo della chat: aperta (con i comandi) o già chiusa. */
 @Component({
   selector: 'jk-prompt-card',
-  imports: [FormsModule, Icon, Md],
+  imports: [CopyButton, FormsModule, Icon, Md],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let p = record().prompt;
@@ -149,10 +150,13 @@ import { Md } from '../ui/md';
 
           @case ('approve') {
             @if (p.output) {
-              <jk-md
-                class="mb-3 max-h-96 overflow-auto rounded-lg border border-line p-3 text-fg"
-                [text]="p.output"
-              />
+              <div class="relative mb-3">
+                <jk-md
+                  class="max-h-96 overflow-auto rounded-lg border border-line p-3 pr-11 text-fg"
+                  [text]="p.output"
+                />
+                <jk-copy class="absolute top-1.5 right-3" [text]="p.output" />
+              </div>
             }
             <jk-md [text]="p.message" />
             @if (p.actions?.length) {
@@ -197,10 +201,13 @@ import { Md } from '../ui/md';
           }
 
           @case ('review') {
-            <jk-md
-              class="max-h-72 overflow-auto rounded-lg border border-line p-3 text-fg"
-              [text]="p.output"
-            />
+            <div class="relative">
+              <jk-md
+                class="max-h-72 overflow-auto rounded-lg border border-line p-3 pr-11 text-fg"
+                [text]="p.output"
+              />
+              <jk-copy class="absolute top-1.5 right-3" [text]="p.output" />
+            </div>
             @if (pending) {
               <textarea
                 class="jk-input mt-3 resize-none"

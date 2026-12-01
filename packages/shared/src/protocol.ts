@@ -122,6 +122,14 @@ export type TaskProcess = Static<typeof TaskProcessSchema>;
 
 // ---------- WebSocket runner ↔ server ----------
 
+/** Programma del PC con cui aprire la cartella di un progetto. */
+export const OpenTargetSchema = Type.Object({
+  id: Type.String({ minLength: 1, maxLength: 200 }),
+  label: Type.String(),
+  kind: Type.Union([Type.Literal('terminal'), Type.Literal('ide')]),
+});
+export type OpenTarget = Static<typeof OpenTargetSchema>;
+
 export const RunnerToServerSchema = Type.Union([
   Type.Object({
     type: Type.Literal('hello'),
@@ -172,9 +180,16 @@ export const RunnerToServerSchema = Type.Union([
     inventory: Type.Union([ContextInventorySchema, Type.Null()]),
     error: Type.Optional(Type.String()),
   }),
-  /** Terminale aperto sul PC, o l'errore. */
+  /** Programmi del PC con cui aprire una cartella, o l'errore. */
   Type.Object({
-    type: Type.Literal('terminal.opened'),
+    type: Type.Literal('targets.result'),
+    requestId: Type.String({ minLength: 1 }),
+    targets: Type.Array(OpenTargetSchema),
+    error: Type.Optional(Type.String()),
+  }),
+  /** Programma aperto sul PC, o l'errore. */
+  Type.Object({
+    type: Type.Literal('target.opened'),
     requestId: Type.String({ minLength: 1 }),
     error: Type.Optional(Type.String()),
   }),
@@ -265,10 +280,13 @@ export const ServerToRunnerSchema = Type.Union([
     requestId: Type.String({ minLength: 1 }),
     cwd: Type.String({ minLength: 1 }),
   }),
-  /** Apri sul PC un terminale nella cartella (es. per un login o dati sensibili). */
+  /** Elenca i terminali e gli IDE installati sul PC. */
+  Type.Object({ type: Type.Literal('targets.request'), requestId: Type.String({ minLength: 1 }) }),
+  /** Apri sul PC la cartella con uno di quei programmi. */
   Type.Object({
-    type: Type.Literal('terminal.open'),
+    type: Type.Literal('target.open'),
     requestId: Type.String({ minLength: 1 }),
+    target: Type.String({ minLength: 1 }),
     cwd: Type.String({ minLength: 1 }),
   }),
   /** Processi lasciati attivi da un task: elenco, o chiusura di quelli vivi e poi l'elenco. */
@@ -286,6 +304,13 @@ export const ServerToRunnerSchema = Type.Union([
   }),
 ]);
 export type ServerToRunner = Static<typeof ServerToRunnerSchema>;
+
+/** Richiesta della web-app: aprire la cartella del progetto con un programma del PC. */
+export const OpenProjectSchema = Type.Object(
+  { target: OpenTargetSchema.properties.id },
+  { additionalProperties: false },
+);
+export type OpenProject = Static<typeof OpenProjectSchema>;
 
 /** Richiesta della web-app: aprire il dialogo di scelta della cartella sul PC del runner. */
 export const PickFolderSchema = Type.Object(
@@ -407,6 +432,10 @@ export const RunSummarySchema = Type.Object({
   path: Type.Array(StepMarkSchema),
   /** Task da cui questo continua, se c'è. */
   from: Type.Optional(Id),
+  /**
+   * Nato senza richiesta (nuova sessione): `request` è il primo messaggio, vuota finché non arriva.
+   */
+  blank: Type.Optional(Type.Boolean()),
   /** Ragionamento e modello scelti all'avvio (task e progetto); assente se nessuno. */
   agent: Type.Optional(AgentChoiceSchema),
   createdAt: Timestamp,

@@ -1,6 +1,8 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import {
   AnswerSchema,
+  DIRECT_FOLLOW_UP,
+  DIRECT_WORKFLOW,
   directWorkflow,
   folderKey,
   Id,
@@ -98,6 +100,33 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
         case 'wrong-kind':
           return reply.code(400).send({ message: 'Tipo di risposta non adatto alla richiesta' });
       }
+    },
+  );
+
+  // Chiude un task diretto in attesa e ne apre uno nuovo, vuoto, con le stesse caratteristiche.
+  app.post(
+    '/api/runs/:id/renew',
+    {
+      schema: {
+        params: RunParams,
+        response: { 201: RunSummarySchema, 409: Type.Object({ message: Type.String() }) },
+      },
+    },
+    async (req, reply) => {
+      const run = await runs.detail(req.params.id);
+      if (!run) return reply.callNotFound();
+      const follow = run.prompts.find(
+        (p) => p.status === 'pending' && p.prompt.stepId === DIRECT_FOLLOW_UP,
+      );
+      const closed =
+        run.workflow === DIRECT_WORKFLOW &&
+        !!follow &&
+        (await hub.answer(run.id, follow.id, { kind: 'ask', value: null })) === 'ok';
+      const next = closed ? await runs.createLike(run.id) : null;
+      if (!next)
+        return reply.code(409).send({ message: 'Il task non è in attesa di un messaggio' });
+      await hub.start();
+      return reply.code(201).send((await runs.get(next.id))!);
     },
   );
 

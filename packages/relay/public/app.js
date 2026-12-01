@@ -440,11 +440,14 @@ function pathDots(path) {
   return `<div class="path">${(path ?? []).map((m) => `<i class="${m}"></i>`).join('')}</div>`;
 }
 
+/** Testo del task: una nuova sessione non ne ha finché non arriva il primo messaggio. */
+const titleOf = (r) => r.request || t('task.blank');
+
 function runRow(r, withProject = false) {
   const project = withProject ? projectOf(r) : null;
   return `<button class="card row" data-go-task="${esc(r.id)}">
     <div class="grow">
-      <div class="clip">${esc(r.request)}</div>
+      <div class="clip">${esc(titleOf(r))}</div>
       <div class="muted clip">${[project?.name, when(r.updatedAt), agentText(r)].filter(Boolean).map(esc).join(' · ')}</div>
       ${pathDots(r.path)}
     </div>
@@ -760,11 +763,11 @@ function viewTask() {
     : [];
   return `
     <div class="card">
-      <div class="row"><div class="grow">${esc(d.request)}</div>
+      <div class="row"><div class="grow">${esc(titleOf(d))}</div>
       <span class="badge ${d.status}">${esc(statusLabel(d.status))}</span></div>
       <div class="muted">${esc(d.workflow)} · ${esc(modeLabel(d.mode))} · ${when(d.createdAt)}</div>
       ${agentText(d) ? `<div class="muted">${esc(agentText(d))}</div>` : ''}
-      ${origin ? `<button class="link muted clip" data-go-task="${esc(origin.id)}">${t('task.from', { request: esc(origin.request) })}</button>` : ''}
+      ${origin ? `<button class="link muted clip" data-go-task="${esc(origin.id)}">${t('task.from', { request: esc(titleOf(origin)) })}</button>` : ''}
       ${pathDots(d.path)}
       ${d.error ? `<p class="error">${esc(d.error)}</p>` : ''}
       ${ACTIVE.includes(d.status) ? `<div class="actions"><button class="btn danger" data-act="cancel">${t('task.cancel')}</button></div>` : ''}

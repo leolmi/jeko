@@ -1,10 +1,18 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FolderPicker } from '../folder-picker.js';
 import { run as collect } from '../spawn.js';
-import { isDir, launch, type TerminalOpener } from '../terminal.js';
+import {
+  EDITORS,
+  isDir,
+  isFile,
+  JETBRAINS,
+  launch,
+  type Opener,
+  type OpenerFinder,
+} from '../open-with.js';
 import type { Platform } from './index.js';
 
 const run = promisify(execFile);
@@ -129,27 +137,70 @@ export const macFolderPicker: FolderPicker = async ({ start, title }) => {
   throw new Error(res.stderr.trim() || `osascript è uscito con ${res.code}`);
 };
 
-/** Il terminale dell'utente nella cartella: il primo che si avvia. */
-const linuxTerminal: TerminalOpener = async (cwd) => {
-  if (!isDir(cwd)) throw new Error(`Cartella inesistente: ${cwd}`);
-  const candidates = [
-    process.env['TERMINAL'],
-    'x-terminal-emulator',
-    'gnome-terminal',
-    'konsole',
-    'xfce4-terminal',
-    'kitty',
-    'alacritty',
-    'xterm',
-  ].filter((c): c is string => !!c);
-  for (const term of candidates) {
-    try {
-      return await launch(term, [], cwd);
-    } catch {
-      /* non c'è: il prossimo */
-    }
-  }
-  throw new Error('Nessun terminale trovato (imposta la variabile TERMINAL)');
+/** Cerca un comando nelle cartelle date. */
+const command = (name: string, dirs: string[]) => dirs.map((d) => join(d, name)).find(isFile);
+
+const LINUX_TERMINALS = [
+  { bin: 'x-terminal-emulator', label: 'Terminal' },
+  { bin: 'gnome-terminal', label: 'GNOME Terminal' },
+  { bin: 'konsole', label: 'Konsole' },
+  { bin: 'xfce4-terminal', label: 'Xfce Terminal' },
+  { bin: 'kitty', label: 'kitty' },
+  { bin: 'alacritty', label: 'Alacritty' },
+  { bin: 'xterm', label: 'xterm' },
+];
+
+/** Nomi dei pacchetti snap, diversi dal comando di JetBrains. */
+const SNAPS: Record<string, string[]> = {
+  idea: ['intellij-idea-ultimate', 'intellij-idea-community'],
+  pycharm: ['pycharm-professional', 'pycharm-community'],
+  'android-studio': ['android-studio'],
+};
+
+/** Terminali e IDE con un comando nel PATH (anche snap e script di JetBrains Toolbox). */
+const linuxOpeners: OpenerFinder = async () => {
+  const dirs = (process.env['PATH'] ?? '').split(delimiter).filter(Boolean);
+  const toolbox = join(homedir(), '.local', 'share', 'JetBrains', 'Toolbox', 'scripts');
+  const custom = process.env['TERMINAL'];
+  const terminals = [
+    ...(custom ? [{ bin: custom, label: basename(custom) }] : []),
+    ...LINUX_TERMINALS.filter((t) => t.bin !== custom),
+  ].flatMap(({ bin, label }): Opener[] => {
+    const file = isAbsolute(bin) ? bin : command(bin, dirs);
+    if (!file || !isFile(file)) return [];
+    return [{ id: bin, label, kind: 'terminal', open: (cwd) => launch(file, [], cwd) }];
+  });
+  const ides = [...EDITORS, ...JETBRAINS].flatMap(({ id, label, bin }): Opener[] => {
+    const file = [bin, ...(SNAPS[id] ?? [])]
+      .map((n) => command(n, [...dirs, '/snap/bin', toolbox]))
+      .find((f) => f !== undefined);
+    return file ? [{ id, label, kind: 'ide', open: (cwd) => launch(file, [cwd], cwd) }] : [];
+  });
+  return [...terminals, ...ides];
+};
+
+/** App in /Applications (o in quella dell'utente): si aprono con `open -a`. */
+const macOpeners: OpenerFinder = async () => {
+  const dirs = [
+    '/Applications',
+    join(homedir(), 'Applications'),
+    join(homedir(), 'Applications', 'JetBrains Toolbox'),
+    '/System/Applications/Utilities',
+  ];
+  const opener = (kind: Opener['kind'], id: string, label: string, ...apps: string[]): Opener[] => {
+    const app = apps.flatMap((a) => dirs.map((d) => join(d, `${a}.app`))).find(isDir);
+    return app ? [{ id, label, kind, open: (cwd) => launch('open', ['-a', app, cwd], cwd) }] : [];
+  };
+  return [
+    ...opener('terminal', 'terminal', 'Terminal', 'Terminal'),
+    ...opener('terminal', 'iterm', 'iTerm', 'iTerm'),
+    ...opener('terminal', 'warp', 'Warp', 'Warp'),
+    ...opener('terminal', 'ghostty', 'Ghostty', 'Ghostty'),
+    ...EDITORS.flatMap((e) => opener('ide', e.id, e.label, e.app)),
+    ...JETBRAINS.flatMap(({ id, label }) =>
+      opener('ide', id, label, label, `${label} Ultimate`, `${label} CE`),
+    ),
+  ];
 };
 
 export function linux(arch: string): Platform {
@@ -159,7 +210,7 @@ export function linux(arch: string): Platform {
     dataHome: (env) => env['XDG_DATA_HOME'] || join(homedir(), '.local', 'share'),
     packageKey: arch === 'x64' ? 'linux-x64' : arch === 'arm64' ? 'linux-arm64' : null,
     folderPicker: linuxFolderPicker,
-    terminal: linuxTerminal,
+    openers: linuxOpeners,
   };
 }
 
@@ -169,8 +220,5 @@ export const mac: Platform = {
   dataHome: () => join(homedir(), 'Library', 'Application Support'),
   packageKey: 'mac-universal',
   folderPicker: macFolderPicker,
-  terminal: async (cwd) => {
-    if (!isDir(cwd)) throw new Error(`Cartella inesistente: ${cwd}`);
-    await launch('open', ['-a', 'Terminal', cwd], cwd);
-  },
+  openers: macOpeners,
 };

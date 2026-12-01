@@ -2,6 +2,7 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
+  DIRECT_FOLLOW_UP,
   DIRECT_WORKFLOW,
   FINAL_STATUSES,
   runPath,
@@ -36,6 +37,8 @@ export interface NewRun {
   forkSession?: string | undefined;
   /** Agente già fissato (task che ne continua un altro: la sessione è di quell'agente). */
   agentId?: string | undefined;
+  /** Nuova sessione: nasce senza richiesta. */
+  blank?: boolean | undefined;
 }
 
 /** Dati per (ri)avviare una run sul runner. */
@@ -78,6 +81,14 @@ export interface EventLine extends RunEventRecord {
 const RUN = 'run.json';
 const EVENTS = 'events.jsonl';
 
+/** Primo messaggio di un task nato senza richiesta; vuoto finché non arriva. */
+const firstMessage = (prompts: RunFile['prompts']): string => {
+  for (const { prompt, answer } of prompts)
+    if (prompt.stepId === DIRECT_FOLLOW_UP && answer?.kind === 'ask' && answer.value?.trim())
+      return answer.value.trim();
+  return '';
+};
+
 const summary = ({
   inputs: _i,
   agent,
@@ -89,6 +100,7 @@ const summary = ({
   ...run
 }: RunFile): RunSummary => ({
   ...run,
+  ...(run.blank && { request: run.request || firstMessage(prompts) }),
   ...(agent && Object.keys(agent).length && { agent }),
   usage: state?.usage ?? null,
   path: runPath({ ...run, definition, state, prompts }),
@@ -139,6 +151,7 @@ export class RunStore {
       ...(run.from && { from: run.from }),
       ...(run.forkSession && { forkSession: run.forkSession }),
       ...(run.agentId && { agentId: run.agentId }),
+      ...(run.blank && { blank: true }),
       prompts: [],
       createdAt: at,
       updatedAt: at,
@@ -186,6 +199,23 @@ export class RunStore {
     if (!run || !sessionId || run.workflow !== DIRECT_WORKFLOW) return null;
     if (!FINAL_STATUSES.includes(run.status)) return null;
     return { cwd: run.cwd, sessionId, ...(run.agentId && { agentId: run.agentId }) };
+  }
+
+  /** Nuova sessione con le caratteristiche di un task diretto; null se non è diretto. */
+  async createLike(id: string): Promise<RunSummary | null> {
+    const run = this.runs.get(id);
+    if (!run || run.workflow !== DIRECT_WORKFLOW) return null;
+    return this.create({
+      workflow: run.workflow,
+      version: run.version,
+      request: '',
+      mode: run.mode,
+      blank: true,
+      ...(run.cwd && { cwd: run.cwd }),
+      ...(run.definition && { definition: run.definition }),
+      ...(run.agent && { agent: run.agent }),
+      ...(run.agentId && { agentId: run.agentId }),
+    });
   }
 
   async get(id: string): Promise<RunSummary | null> {

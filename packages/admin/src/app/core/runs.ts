@@ -1,8 +1,23 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
-import type { Answer, CreateProjectRun, RunSummary, StartRun } from '@jeko/shared';
+import {
+  DIRECT_FOLLOW_UP,
+  type Answer,
+  type CreateProjectRun,
+  type PromptRecord,
+  type RunSummary,
+  type StartRun,
+} from '@jeko/shared';
 import { firstValueFrom, tap, type Observable } from 'rxjs';
 import { Realtime } from './realtime';
+
+/** Una nuova sessione prende il nome dal primo messaggio che l'utente le manda. */
+export function named<T extends RunSummary>(run: T, p: PromptRecord): T {
+  if (!run.blank || run.request || p.runId !== run.id) return run;
+  if (p.prompt.stepId !== DIRECT_FOLLOW_UP || p.answer?.kind !== 'ask') return run;
+  const text = p.answer.value?.trim();
+  return text ? { ...run, request: text } : run;
+}
 
 /** Elenco delle run, tenuto aggiornato dagli eventi del server. */
 @Injectable({ providedIn: 'root' })
@@ -31,6 +46,9 @@ export class Runs {
         const { runId, path } = msg;
         return this.list.update((runs) => runs.map((r) => (r.id === runId ? { ...r, path } : r)));
       }
+      if (msg.type === 'run.prompt') {
+        return this.list.update((runs) => runs.map((r) => named(r, msg.prompt)));
+      }
       if (msg.type !== 'run.status') return;
       const known = this.list().some((r) => r.id === msg.runId);
       if (!known) return this.reload();
@@ -58,6 +76,11 @@ export class Runs {
   continue(runId: string, promptId: string, value: string | null): Observable<unknown> {
     const answer: Answer = { kind: 'ask', value };
     return this.http.post(`/api/runs/${runId}/prompts/${promptId}`, answer);
+  }
+
+  /** Chiude il task diretto e ne apre uno nuovo, vuoto, con le stesse caratteristiche. */
+  renew(runId: string): Observable<RunSummary> {
+    return this.add(this.http.post<RunSummary>(`/api/runs/${runId}/renew`, {}));
   }
 
   /** Elimina i task conclusi fra quelli dati; il server ignora quelli ancora aperti. */

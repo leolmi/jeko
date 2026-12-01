@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp } from './app.js';
+import { buildApp, type JekoApp } from './app.js';
 
 describe('server', () => {
   let app: FastifyInstance;
@@ -259,6 +259,52 @@ describe('server', () => {
     } finally {
       await a.close();
     }
+  });
+
+  it('chiude un task diretto e ne apre uno nuovo con le stesse caratteristiche', async () => {
+    const { runs } = (app as JekoApp).jeko;
+    const old = await app.inject({
+      method: 'POST',
+      url: '/api/runs',
+      payload: {
+        request: 'ciao',
+        mode: 'interactive',
+        cwd: 'C:/dev/x',
+        direct: true,
+        agent: { model: 'opus' },
+      },
+    });
+    const { id } = old.json() as { id: string };
+    const renew = () => app.inject({ method: 'POST', url: `/api/runs/${id}/renew`, payload: {} });
+    // Non è ancora in attesa di un messaggio.
+    expect((await renew()).statusCode).toBe(409);
+
+    const follow = {
+      kind: 'ask' as const,
+      stepId: 'seguito',
+      question: 'Altro?',
+      required: false,
+    };
+    const p1 = '00000000-0000-4000-8000-0000000000a1';
+    await runs.addPrompt(id, p1, follow);
+    const res = await renew();
+    expect(res.statusCode).toBe(201);
+    const next = res.json() as { id: string };
+    expect(next).toMatchObject({
+      request: '',
+      blank: true,
+      workflow: 'diretto',
+      mode: 'interactive',
+      cwd: 'C:/dev/x',
+      agent: { model: 'opus' },
+    });
+    expect((await runs.getPrompt(p1))?.answer).toEqual({ kind: 'ask', value: null });
+
+    // Il primo messaggio dà il nome al task.
+    const p2 = '00000000-0000-4000-8000-0000000000a2';
+    await runs.addPrompt(next.id, p2, follow);
+    await runs.answerPrompt(p2, { kind: 'ask', value: 'fai i test' });
+    expect((await runs.get(next.id))?.request).toBe('fai i test');
   });
 
   it('salva i template e crea un progetto che li segue', async () => {

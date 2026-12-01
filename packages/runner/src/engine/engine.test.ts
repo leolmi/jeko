@@ -354,6 +354,33 @@ steps:
     expect(f.agentCalls[2]!.sessionId).toBe('sess');
   });
 
+  it('una nuova sessione senza richiesta aspetta il primo messaggio', async () => {
+    const f = fakeHost({ answers: ['ciao', 'e poi', ''] });
+    const out = await runWorkflow(
+      { runId: 'r4', workflow: directWorkflow(), request: '', mode: 'checkpoint' },
+      f.host,
+    );
+    expect(out.status).toBe('done');
+    expect(f.agentCalls.map((c) => [c.stepId, c.instructions])).toEqual([
+      ['diretto', 'ciao'],
+      ['diretto-2', 'e poi'],
+    ]);
+    // Ripresa prima del primo messaggio: aspetta ancora, senza turni a vuoto.
+    const again = fakeHost({ answers: [''] });
+    await runWorkflow(
+      {
+        runId: 'r4',
+        workflow: directWorkflow(),
+        request: '',
+        mode: 'checkpoint',
+        state: { stepIndex: 1, values: {}, retries: {}, steps: {} },
+      },
+      again.host,
+    );
+    expect(again.agentCalls).toEqual([]);
+    expect(again.asked).toEqual(['seguito']);
+  });
+
   it('continuando un task chiuso, il primo turno copia la sua sessione', async () => {
     const f = fakeHost({ answers: ['e ora i test', ''] });
     const out = await runWorkflow(

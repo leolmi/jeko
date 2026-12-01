@@ -1,4 +1,4 @@
-import { HttpClient, httpResource } from '@angular/common/http';
+import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { RunSummary, WorkflowRecord } from '@jeko/shared';
@@ -6,6 +6,7 @@ import { I18n } from '../core/i18n';
 import { isOpen, Projects } from '../core/projects';
 import { Runs } from '../core/runs';
 import { Icon } from '../ui/icon';
+import { OpenWith } from '../ui/open-with';
 import { runTone, TONES } from '../ui/mode-tone';
 import { RunPath } from '../ui/run-path';
 import { Status } from '../ui/status';
@@ -13,7 +14,7 @@ import { Status } from '../ui/status';
 /** Task del progetto attivo: prima quelli aperti, a richiesta anche quelli chiusi. */
 @Component({
   selector: 'jk-tasks',
-  imports: [RouterLink, Icon, Status, RunPath],
+  imports: [RouterLink, Icon, OpenWith, Status, RunPath],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full overflow-y-auto' },
   template: `
@@ -32,16 +33,7 @@ import { Status } from '../ui/status';
               <span class="font-mono">{{ p.workflow ?? develop()[0]?.name ?? '—' }}</span>
             </a>
             @if (p.path) {
-              <button
-                type="button"
-                class="jk-btn-ghost px-1.5 py-1"
-                [class.text-red-600]="terminalError()"
-                [title]="i18n.t(terminalError() ? 'tasks.terminal.error' : 'tasks.terminal')"
-                [attr.aria-label]="i18n.t('tasks.terminal')"
-                (click)="openTerminal(p.id)"
-              >
-                <jk-icon name="terminal" [size]="16" />
-              </button>
+              <jk-open-with [projectId]="p.id" />
             }
             <a
               class="jk-btn-ghost px-1.5 py-1"
@@ -100,7 +92,7 @@ import { Status } from '../ui/status';
                   role="img"
                 ></span>
                 <span class="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <span class="truncate text-sm">{{ t.request }}</span>
+                  <span class="truncate text-sm">{{ t.request || i18n.t('tasks.blank') }}</span>
                   @if (t.path.length) {
                     <jk-run-path [path]="t.path" [tone]="tone" [direct]="tone === tones.direct" />
                   }
@@ -115,7 +107,7 @@ import { Status } from '../ui/status';
                   class="jk-btn-danger mr-2 py-1"
                   [title]="i18n.t('tasks.delete')"
                   [attr.aria-label]="i18n.t('tasks.delete')"
-                  (click)="deleteTasks([t.id], t.request)"
+                  (click)="deleteTasks([t.id], t.request || i18n.t('tasks.blank'))"
                 >
                   <jk-icon name="delete" [size]="16" />
                 </button>
@@ -164,16 +156,6 @@ export class Tasks {
   protected readonly develop = computed(() =>
     (this.workflows.hasValue() ? this.workflows.value() : []).filter((w) => w.kind === 'develop'),
   );
-  private readonly http = inject(HttpClient);
-  protected readonly terminalError = signal(false);
-
-  /** Terminale sul PC nella cartella del progetto: login, dati sensibili… */
-  protected openTerminal(id: string): void {
-    this.terminalError.set(false);
-    this.http.post(`/api/projects/${id}/terminal`, null).subscribe({
-      error: () => this.terminalError.set(true),
-    });
-  }
 
   private readonly runs = inject(Runs);
   protected readonly isOpen = isOpen;

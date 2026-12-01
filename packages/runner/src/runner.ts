@@ -54,7 +54,7 @@ export async function startRunner(opts: {
     version: opts.version,
     dataDir,
     pickFolder: platform.folderPicker,
-    openTerminal: platform.terminal,
+    openers: platform.openers,
     assist: (prompt) => agent.assist(prompt),
     probeContext: (cwd) =>
       agent.probe

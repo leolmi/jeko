@@ -45,8 +45,8 @@ describe('run server ↔ runner', () => {
   let agentCalls: AgentRequest[];
   /** Agente con cui il server ha (ri)avviato ogni run. */
   let startedWith: (string | undefined)[];
-  /** Cartelle in cui il finto runner ha aperto un terminale. */
-  let terminals: string[];
+  /** Cartelle aperte dal finto runner con il suo programma. */
+  let openedDirs: string[];
   /** Funzioni dei workflow (exists, fileContains…) del finto host. */
   let functions: Host['functions'];
 
@@ -79,10 +79,14 @@ describe('run server ↔ runner', () => {
       log: { info: () => {}, warn: () => {}, error: () => {} },
       // Finto dialogo: "sceglie" una sottocartella di quella di partenza, o annulla.
       pickFolder: async ({ start }) => (start ? `${start}\\scelta` : null),
-      openTerminal: async (cwd) => {
-        if (cwd.includes('manca')) throw new Error(`Cartella inesistente: ${cwd}`);
-        terminals.push(cwd);
-      },
+      openers: async () => [
+        {
+          id: 'shell',
+          label: 'Shell',
+          kind: 'terminal',
+          open: async (cwd) => void openedDirs.push(cwd),
+        },
+      ],
       // Finto claude: rimette il workflow attuale con una descrizione nuova.
       assist: async (prompt) => {
         const yaml = /Workflow attuale:\n```yaml\n([\s\S]*?)```/.exec(prompt)![1]!;
@@ -109,7 +113,7 @@ describe('run server ↔ runner', () => {
   beforeEach(async () => {
     agentCalls = [];
     startedWith = [];
-    terminals = [];
+    openedDirs = [];
     functions = {};
     others = [];
     links = [];
@@ -356,20 +360,29 @@ describe('run server ↔ runner', () => {
     expect((await pick({})).body).toEqual({ path: null });
   });
 
-  it('apre un terminale nella cartella del progetto sul PC del runner', async () => {
+  it('apre la cartella del progetto con un programma del PC del runner', async () => {
     const add = async (path: string) =>
       (await api<{ id: string }>('POST', '/api/projects', { name: path, path })).body.id;
-    const open = (id: string) => api('POST', `/api/projects/${id}/terminal`);
-    const ok = await add('C:\\dev\\p');
+    const open = (id: string, target = 'shell') =>
+      api('POST', `/api/projects/${id}/open`, { target });
+    const dir = mkdtempSync(join(tmpdir(), 'jeko-progetto-'));
+    const ok = await add(dir);
     expect((await open(ok)).status).toBe(409);
+    expect((await api('GET', '/api/open-targets')).status).toBe(409);
 
     startRunner();
     await until(async () => (await api<{ runner: boolean }>('GET', '/api/health')).body.runner);
+    expect(await api('GET', '/api/open-targets')).toEqual({
+      status: 200,
+      body: [{ id: 'shell', label: 'Shell', kind: 'terminal' }],
+    });
     expect((await open(ok)).status).toBe(204);
-    expect(terminals).toEqual(['C:\\dev\\p']);
-    expect(await open(await add('C:\\manca'))).toMatchObject({
+    expect(openedDirs).toEqual([dir]);
+    expect((await open(ok, 'altro')).status).toBe(502);
+    const missing = join(dir, 'manca');
+    expect(await open(await add(missing))).toMatchObject({
       status: 502,
-      body: { message: 'Cartella inesistente: C:\\manca' },
+      body: { message: `Cartella inesistente: ${missing}` },
     });
   });
 

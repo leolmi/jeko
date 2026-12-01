@@ -12,6 +12,7 @@ import {
   type Answer,
   type Check,
   type ContextInventory,
+  type OpenTarget,
   type ProjectPrompt,
   type RunEvent,
   type RunnerToServer,
@@ -39,7 +40,7 @@ export interface RunnerSocket {
 
 /** Quanto si aspetta che l'utente scelga una cartella nel dialogo. */
 const PICK_TIMEOUT_MS = 10 * 60_000;
-const TERMINAL_TIMEOUT_MS = 15_000;
+const OPEN_TIMEOUT_MS = 15_000;
 /** Quanto si aspetta una risposta di claude a una richiesta di assistenza. */
 const ASSIST_TIMEOUT_MS = 5 * 60_000;
 /** Lettura del contesto: claude parte, carica plugin e server MCP e manda l'elenco. */
@@ -124,9 +125,22 @@ export class RunnerHub {
     }));
   }
 
-  /** Apre sul PC del runner un terminale nella cartella. Fallisce se il runner manca. */
-  async openTerminal(cwd: string, timeoutMs = TERMINAL_TIMEOUT_MS): Promise<void> {
-    await this.request(timeoutMs, (requestId) => ({ type: 'terminal.open', requestId, cwd }));
+  /** Terminali e IDE installati sul PC del runner. */
+  openTargets(timeoutMs = OPEN_TIMEOUT_MS) {
+    return this.request<OpenTarget[]>(timeoutMs, (requestId) => ({
+      type: 'targets.request',
+      requestId,
+    }));
+  }
+
+  /** Apre sul PC del runner la cartella con il programma scelto. */
+  async openTarget(cwd: string, target: string, timeoutMs = OPEN_TIMEOUT_MS): Promise<void> {
+    await this.request(timeoutMs, (requestId) => ({
+      type: 'target.open',
+      requestId,
+      target,
+      cwd,
+    }));
   }
 
   /** Cosa claude carica all'avvio nella cartella: strumenti, server MCP, plugin e skill. */
@@ -157,7 +171,7 @@ export class RunnerHub {
   projectPrompts(
     cwd: string,
     op: Extract<ServerToRunner, { type: 'prompts.request' }>['op'],
-    timeoutMs = TERMINAL_TIMEOUT_MS,
+    timeoutMs = OPEN_TIMEOUT_MS,
   ) {
     return this.request<ProjectPrompt[]>(timeoutMs, (requestId) => ({
       type: 'prompts.request',
@@ -290,7 +304,9 @@ export class RunnerHub {
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.path);
       case 'assist.result':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.text);
-      case 'terminal.opened':
+      case 'targets.result':
+        return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.targets);
+      case 'target.opened':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : null);
       case 'prompts.result':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.prompts);

@@ -4,8 +4,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { windowsFolderPicker } from '../folder-picker.js';
-import { isDir, launch } from '../terminal.js';
 import type { Platform } from './index.js';
+import { windowsOpeners } from './windows-openers.js';
 
 const run = promisify(execFile);
 
@@ -37,19 +37,7 @@ export const windows: Platform = {
 
   folderPicker: windowsFolderPicker,
 
-  /**
-   * Windows Terminal nella cartella, o PowerShell in una finestra nuova se manca. Il terminale è
-   * dell'utente: quello che ci scrive non passa né da Jeko né da claude.
-   */
-  async terminal(cwd) {
-    if (!isDir(cwd)) throw new Error(`Cartella inesistente: ${cwd}`);
-    try {
-      await launch('wt.exe', ['-d', '.'], cwd);
-    } catch {
-      const cmd = process.env['ComSpec'] ?? 'cmd.exe';
-      await launch(cmd, ['/d /c start "" powershell.exe -NoExit -NoLogo'], cwd, true);
-    }
-  },
+  openers: windowsOpeners(),
 
   async extract(archive, dest) {
     // tar.exe di Windows (10 e successivi) apre anche gli zip; quello di Git, se nel PATH, no.

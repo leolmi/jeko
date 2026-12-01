@@ -1,5 +1,5 @@
 import type { FolderPicker } from '../folder-picker.js';
-import type { TerminalOpener } from '../terminal.js';
+import type { OpenerFinder } from '../open-with.js';
 import { linux, mac } from './posix.js';
 import { windows } from './windows.js';
 
@@ -25,7 +25,8 @@ export interface Platform {
   /** Chiude il processo e i suoi figli. */
   killTree(pid: number): void;
   folderPicker: FolderPicker | undefined;
-  terminal: TerminalOpener | undefined;
+  /** Terminali e IDE installati, con cui aprire una cartella. */
+  openers: OpenerFinder;
   /** Estrae il pacchetto di aggiornamento in `dest`. */
   extract(archive: string, dest: string): Promise<void>;
   /** Riapre l'app di `appDir` appena il processo `pid` è uscito. */

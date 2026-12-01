@@ -13,6 +13,7 @@ import {
   type RunEvent,
   type RunnerToServer,
   type RunStart,
+  type OpenTarget,
   type ServerToRunner,
   type TaskProcess,
 } from '@jeko/shared';
@@ -20,7 +21,7 @@ import { runWorkflow, type Host } from './engine/engine.js';
 import type { Assistant, ContextProbe } from './agents/driver.js';
 import type { FolderPicker } from './folder-picker.js';
 import { deletePrompt, listPrompts, savePrompt } from './prompts.js';
-import type { TerminalOpener } from './terminal.js';
+import { openWith, type OpenerFinder } from './open-with.js';
 import { Journals } from './journal.js';
 import type { LinkSocket } from './link.js';
 
@@ -47,8 +48,8 @@ export interface ClientOptions {
   assist?: Assistant | undefined;
   /** Dialogo di scelta cartella del PC; senza, le richieste ricevono un errore. */
   pickFolder?: FolderPicker | undefined;
-  /** Terminale del PC in una cartella; senza, le richieste ricevono un errore. */
-  openTerminal?: TerminalOpener | undefined;
+  /** Terminali e IDE del PC con cui aprire una cartella; senza, nessuno. */
+  openers?: OpenerFinder | undefined;
   /** Cosa claude carica all'avvio in una cartella; senza, le richieste ricevono un errore. */
   probeContext?: ContextProbe | undefined;
   /** Una run è finita (chiusa, annullata, fallita): es. chiude i processi lasciati attivi. */
@@ -245,8 +246,10 @@ export class RunnerClient {
         return;
       case 'folder.pick':
         return void this.pickFolder(msg);
-      case 'terminal.open':
-        return void this.openTerminal(msg);
+      case 'targets.request':
+        return void this.openTargets(msg);
+      case 'target.open':
+        return void this.openTarget(msg);
       case 'processes.request':
         return this.taskProcesses(msg);
       case 'context.request':
@@ -370,19 +373,36 @@ export class RunnerClient {
     }
   }
 
-  // ---------- terminale ----------
+  // ---------- apri con ----------
 
-  private async openTerminal(msg: Extract<ServerToRunner, { type: 'terminal.open' }>) {
-    const reply = (error?: string) =>
-      this.raw({ type: 'terminal.opened', requestId: msg.requestId, ...(error && { error }) });
-    const open = this.opts.openTerminal;
-    if (!open) return reply('Terminale non disponibile su questo sistema');
+  private async openTargets(msg: Extract<ServerToRunner, { type: 'targets.request' }>) {
+    const reply = (targets: OpenTarget[], error?: string) =>
+      this.raw({
+        type: 'targets.result',
+        requestId: msg.requestId,
+        targets,
+        ...(error && { error }),
+      });
     try {
-      await open(msg.cwd);
+      const found = (await this.opts.openers?.()) ?? [];
+      reply(found.map(({ id, label, kind }) => ({ id, label, kind })));
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      this.log.warn(`programmi del PC: ${reason}`);
+      reply([], reason);
+    }
+  }
+
+  private async openTarget(msg: Extract<ServerToRunner, { type: 'target.open' }>) {
+    const reply = (error?: string) =>
+      this.raw({ type: 'target.opened', requestId: msg.requestId, ...(error && { error }) });
+    if (!this.opts.openers) return reply('Nessun programma disponibile su questo sistema');
+    try {
+      await openWith(this.opts.openers, msg.target, msg.cwd);
       reply();
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
-      this.log.warn(`terminale: ${reason}`);
+      this.log.warn(`apri con ${msg.target}: ${reason}`);
       reply(reason);
     }
   }

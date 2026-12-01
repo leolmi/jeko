@@ -208,6 +208,8 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
     if (!resumed) {
       await collectInputs();
       for (const [name, tpl] of orderedVars(wf.vars ?? {})) state.values[name] = render(tpl);
+      // Nuova sessione senza richiesta: niente primo turno, si aspetta il messaggio dell'utente.
+      if (wf.name === DIRECT_WORKFLOW && !opts.request.trim()) state.stepIndex = wf.steps.length;
       emit({ type: 'state', state });
     }
 
@@ -295,7 +297,7 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
       )?.trim();
       if (!text) return;
       const n = Object.keys(state.steps).filter((id) => id.startsWith(base.id)).length + 1;
-      const step = { ...base, id: `${base.id}-${n}` };
+      const step = { ...base, id: n === 1 ? base.id : `${base.id}-${n}` };
       const title = base.title !== undefined && { title: base.title };
       emit({ type: 'step.started', stepId: step.id, index: state.stepIndex, ...title });
       // Il messaggio è dell'utente: va a claude così com'è, senza segnaposto.

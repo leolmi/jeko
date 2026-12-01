@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, type Observable } from 'rxjs';
 import {
   afterRenderEffect,
   ChangeDetectionStrategy,
@@ -24,11 +24,15 @@ import {
   type TaskProcess,
 } from '@jeko/shared';
 import { I18n, type I18nKey } from '../core/i18n';
+import { Projects } from '../core/projects';
 import { Realtime } from '../core/realtime';
-import { Runs } from '../core/runs';
+import { named, Runs } from '../core/runs';
+import { CopyButton } from '../ui/copy-button';
 import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
+import { Menu, MENU_ITEM } from '../ui/menu';
 import { ModeBadge, runTone } from '../ui/mode-tone';
+import { OpenWith } from '../ui/open-with';
 import { Status } from '../ui/status';
 import { PromptCard } from './prompt-card';
 import { buildBreakdown } from './breakdown';
@@ -38,7 +42,19 @@ import { UsageBar } from './usage-bar';
 /** Filo di una run: la richiesta, l'avanzamento e le domande a cui rispondere. */
 @Component({
   selector: 'jk-thread',
-  imports: [NgTemplateOutlet, RouterLink, Icon, Md, Status, PromptCard, ModeBadge, UsageBar],
+  imports: [
+    NgTemplateOutlet,
+    RouterLink,
+    CopyButton,
+    Icon,
+    Md,
+    Menu,
+    OpenWith,
+    Status,
+    PromptCard,
+    ModeBadge,
+    UsageBar,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex h-full flex-col' },
   template: `
@@ -55,7 +71,7 @@ import { UsageBar } from './usage-bar';
           <jk-icon name="arrow_back" [size]="18" />
         </a>
         <div class="min-w-0 flex-1">
-          <p class="truncate text-sm font-medium">{{ r.request }}</p>
+          <p class="truncate text-sm font-medium">{{ r.request || i18n.t('tasks.blank') }}</p>
           <p class="font-mono text-xs text-faint">
             {{ r.workflow }}@{{ r.version }} · {{ r.mode }}
             @if (r.usage; as u) {
@@ -66,12 +82,19 @@ import { UsageBar } from './usage-bar';
           @if (origin(); as o) {
             <p class="truncate text-xs text-muted">
               {{ i18n.t('thread.from') }}
-              <a class="underline hover:text-fg" [routerLink]="['/runs', o.id]">{{ o.request }}</a>
+              <a class="underline hover:text-fg" [routerLink]="['/runs', o.id]">{{
+                o.request || i18n.t('tasks.blank')
+              }}</a>
             </p>
           }
         </div>
         <jk-mode-badge [tone]="runTone(r)" />
         <jk-status [status]="r.status" />
+        @if (project(); as p) {
+          @if (p.path) {
+            <jk-open-with [projectId]="p.id" />
+          }
+        }
         @if (!final() && alive().length > 0) {
           <button
             type="button"
@@ -192,10 +215,13 @@ import { UsageBar } from './usage-bar';
                     }
                     @if (direct() && item.state !== 'running' && item.output) {
                       <!-- Task diretto: l'uscita è la risposta di claude, da leggere subito. -->
-                      <jk-md
-                        class="mt-2 ml-7 rounded-2xl rounded-bl-md border border-line bg-surface px-4 py-3 text-fg"
-                        [text]="item.output"
-                      />
+                      <div class="relative mt-2 ml-7">
+                        <jk-md
+                          class="rounded-2xl rounded-bl-md border border-line bg-surface py-3 pr-12 pl-4 text-fg"
+                          [text]="item.output"
+                        />
+                        <jk-copy class="absolute top-2 right-2" [text]="item.output" />
+                      </div>
                     } @else if (item.output && item.state !== 'skipped') {
                       <details class="mt-1 ml-7">
                         <summary
@@ -203,9 +229,12 @@ import { UsageBar } from './usage-bar';
                         >
                           {{ i18n.t('thread.output') }}
                         </summary>
-                        <pre
-                          class="mt-1.5 max-h-80 overflow-auto rounded-lg bg-subtle p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
-                          >{{ item.output }}</pre>
+                        <div class="relative mt-1.5">
+                          <pre
+                            class="max-h-80 overflow-auto rounded-lg bg-subtle p-3 pr-11 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+                            >{{ item.output }}</pre>
+                          <jk-copy class="absolute top-1.5 right-3" [text]="item.output" />
+                        </div>
                       </details>
                     }
                   </div>
@@ -257,16 +286,38 @@ import { UsageBar } from './usage-bar';
           @if (followUp(); as p) {
             <li class="mt-2 flex items-center gap-3 text-xs text-muted">
               <span class="h-px flex-1 bg-line"></span>
-              <span>{{ i18n.t('thread.followUp') }}</span>
-              <button
-                type="button"
-                class="jk-btn-ghost px-2 py-1 text-xs"
-                [disabled]="sending() === p.id"
-                (click)="answer(p.id, { kind: 'ask', value: null })"
+              <span>{{
+                i18n.t(r.blank && !r.request ? 'thread.followUp.blank' : 'thread.followUp')
+              }}</span>
+              @if (closeError()) {
+                <span class="text-red-600 dark:text-red-400">{{
+                  i18n.t('thread.followUp.error')
+                }}</span>
+              }
+              <jk-menu
+                [label]="i18n.t('thread.followUp.close')"
+                button="jk-btn-ghost px-2 py-1 text-xs"
+                [disabled]="closing()"
               >
-                <jk-icon name="check" [size]="14" />
-                {{ i18n.t('thread.followUp.close') }}
-              </button>
+                <ng-container ngProjectAs="[trigger]">
+                  <jk-icon name="check" [size]="14" />
+                  {{ i18n.t('thread.followUp.close') }}
+                  <jk-icon name="expand_more" [size]="14" class="text-faint" />
+                </ng-container>
+                <button
+                  type="button"
+                  role="menuitem"
+                  [class]="ITEM"
+                  (click)="closeTask(r.id, p.id)"
+                >
+                  <jk-icon name="check" [size]="16" class="text-faint" />
+                  {{ i18n.t('thread.followUp.close') }}
+                </button>
+                <button type="button" role="menuitem" [class]="ITEM" (click)="renewTask(r.id)">
+                  <jk-icon name="add" [size]="16" class="text-faint" />
+                  {{ i18n.t('thread.followUp.renew') }}
+                </button>
+              </jk-menu>
               <span class="h-px flex-1 bg-line"></span>
             </li>
           }
@@ -314,6 +365,15 @@ export class Thread {
     return from ? (this.runs.list().find((r) => r.id === from) ?? null) : null;
   });
   private readonly router = inject(Router);
+  private readonly projects = inject(Projects);
+  protected readonly project = computed(() => this.projects.of(this.run() ?? undefined));
+  protected readonly ITEM = MENU_ITEM;
+  /** Chiusura del task in corso, o non riuscita. */
+  protected readonly closing = signal(false);
+  protected readonly closeError = signal(false);
+  /** Task di cui si aspetta il dettaglio, e se nel frattempo ne è cambiato qualcosa. */
+  private loading: string | null = null;
+  private stale = false;
   protected readonly sending = signal<string | null>(null);
   protected readonly failed = signal<string | null>(null);
   protected readonly timeline = computed(() => {
@@ -360,6 +420,8 @@ export class Thread {
 
     const rt = inject(Realtime);
     const offMsg = rt.on((msg) => {
+      // Il dettaglio in viaggio potrebbe essere di prima di questo messaggio: si rilegge.
+      if ('runId' in msg && msg.runId === this.loading) this.stale = true;
       const r = this.run();
       if (!r || !('runId' in msg) || msg.runId !== r.id) return;
       switch (msg.type) {
@@ -377,7 +439,7 @@ export class Thread {
           });
         case 'run.prompt': {
           const others = r.prompts.filter((p) => p.id !== msg.prompt.id);
-          return this.run.set({ ...r, prompts: [...others, msg.prompt] });
+          return this.run.set(named({ ...r, prompts: [...others, msg.prompt] }, msg.prompt));
         }
       }
     });
@@ -398,12 +460,47 @@ export class Thread {
   }
 
   private load(id: string): void {
+    this.loading = id;
+    this.stale = false;
     this.missing.set(false);
     this.http.get<RunDetail>(`/api/runs/${id}`).subscribe({
-      next: (r) => this.run.set(r),
+      next: (r) => {
+        if (this.loading !== id) return;
+        this.loading = null;
+        this.run.set(r);
+        if (this.stale) this.load(id);
+      },
       error: () => {
+        if (this.loading !== id) return;
+        this.loading = null;
         this.run.set(null);
         this.missing.set(true);
+      },
+    });
+  }
+
+  /** Chiude il task e torna ai task del progetto. */
+  protected closeTask(runId: string, promptId: string): void {
+    this.leave(this.runs.continue(runId, promptId, null), () => ['/']);
+  }
+
+  /** Chiude il task e apre una nuova sessione con le stesse caratteristiche. */
+  protected renewTask(runId: string): void {
+    this.leave(this.runs.renew(runId), (next) => ['/runs', next.id]);
+  }
+
+  private leave<T>(request: Observable<T>, to: (result: T) => string[]): void {
+    if (this.closing()) return;
+    this.closing.set(true);
+    this.closeError.set(false);
+    request.subscribe({
+      next: (result) => {
+        this.closing.set(false);
+        void this.router.navigate(to(result));
+      },
+      error: () => {
+        this.closing.set(false);
+        this.closeError.set(true);
       },
     });
   }
@@ -426,7 +523,9 @@ export class Thread {
   protected remove(): void {
     const r = this.run();
     if (!r) return;
-    const ask = this.i18n.t('tasks.delete.confirm', { request: r.request.slice(0, 80) });
+    const ask = this.i18n.t('tasks.delete.confirm', {
+      request: (r.request || this.i18n.t('tasks.blank')).slice(0, 80),
+    });
     if (!globalThis.confirm(ask)) return;
     this.runs
       .remove([r.id])
