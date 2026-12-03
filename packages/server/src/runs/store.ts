@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   DIRECT_FOLLOW_UP,
@@ -8,6 +8,7 @@ import {
   runPath,
   type AgentChoice,
   type Answer,
+  type Attachment,
   type ExternalSession,
   type Prompt,
   type PromptRecord,
@@ -42,6 +43,22 @@ export interface NewRun {
   blank?: boolean | undefined;
 }
 
+const ATTACHMENTS = 'attachments';
+
+/** Allegati del task: della richiesta e dei messaggi inviati dopo. */
+const allAttachments = (r: RunFile): Attachment[] => [
+  ...(r.attachments ?? []),
+  ...r.prompts.flatMap((p) => (p.answer?.kind === 'ask' ? (p.answer.attachments ?? []) : [])),
+];
+
+const isDir = (path: string) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 /** Dati per (ri)avviare una run sul runner. */
 export interface RunLaunch {
   id: string;
@@ -57,6 +74,10 @@ export interface RunLaunch {
   agent: AgentChoice | null;
   forkSession: string | null;
   agentId: string | null;
+  /** Allegati della richiesta. */
+  attachments: Attachment[];
+  /** Cartelle degli allegati che l'agente può leggere: le copie del task e i collegamenti. */
+  dirs: string[];
 }
 
 /** Contenuto di `runs/<id>/run.json`: la run con le sue richieste all'utente. */
@@ -239,6 +260,8 @@ export class RunStore {
       .filter((r) => r.status === 'queued' || r.status === 'running' || r.status === 'waiting')
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
       .map((r) => ({
+        attachments: r.attachments ?? [],
+        dirs: this.dirsOf(r),
         id: r.id,
         workflow: r.workflow,
         version: r.version,
@@ -253,6 +276,36 @@ export class RunStore {
         forkSession: r.forkSession ?? null,
         agentId: r.agentId ?? null,
       }));
+  }
+
+  /** Cartella delle copie allegate al task (richiesta e messaggi). */
+  attachmentsDir(id: string): string {
+    return join(this.dir, id, ATTACHMENTS);
+  }
+
+  /** Copia allegata al task (alla richiesta o a un messaggio), per vederla; null se non c'è. */
+  attachment(runId: string, id: string): Attachment | null {
+    const r = this.runs.get(runId);
+    if (!r) return null;
+    const a = allAttachments(r).find((x) => x.id === id && x.kind === 'copy');
+    return a && a.path.startsWith(this.attachmentsDir(runId)) && existsSync(a.path) ? a : null;
+  }
+
+  async setAttachments(id: string, attachments: Attachment[]): Promise<void> {
+    if (attachments.length) this.change(id, (r) => ({ ...r, attachments }));
+  }
+
+  /**
+   * Cartelle da aprire all'agente: quella delle copie (creata, così vale anche per i messaggi
+   * che arriveranno) e quelle dei collegamenti, della richiesta e dei messaggi già inviati.
+   */
+  private dirsOf(r: RunFile): string[] {
+    const copies = this.attachmentsDir(r.id);
+    mkdirSync(copies, { recursive: true });
+    const links = allAttachments(r)
+      .filter((a) => a.kind === 'link')
+      .map((a) => (isDir(a.path) ? a.path : dirname(a.path)));
+    return [...new Set([copies, ...links])];
   }
 
   /** Sessione dell'agente della run e cosa serve per aprirla fuori da Jeko; null se la run non c'è. */

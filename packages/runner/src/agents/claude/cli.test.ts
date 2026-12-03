@@ -178,6 +178,14 @@ describe('claude', () => {
   });
 });
 
+describe('cartelle degli allegati', () => {
+  it('ognuna diventa un --add-dir', () => {
+    const args = claudeArgs({ sessionId: 's', resume: false, dirs: ['C:/a', 'D:/b c'] });
+    expect(args.join(' ')).toContain('--add-dir C:/a --add-dir D:/b c');
+    expect(claudeArgs({ sessionId: 's', resume: false })).not.toContain('--add-dir');
+  });
+});
+
 describe('esclusioni dal contesto', () => {
   const base = { sessionId: 's', resume: false };
 

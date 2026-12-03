@@ -3,6 +3,7 @@ import { inject, Injectable, signal } from '@angular/core';
 import {
   DIRECT_FOLLOW_UP,
   type Answer,
+  type Attachment,
   type CreateProjectRun,
   type PromptRecord,
   type RunSummary,
@@ -89,8 +90,13 @@ export class Runs {
   }
 
   /** Messaggio seguente di un task diretto; null lo chiude. */
-  continue(runId: string, promptId: string, value: string | null): Observable<unknown> {
-    const answer: Answer = { kind: 'ask', value };
+  continue(
+    runId: string,
+    promptId: string,
+    value: string | null,
+    attachments: Attachment[] = [],
+  ): Observable<unknown> {
+    const answer: Answer = { kind: 'ask', value, ...(attachments.length && { attachments }) };
     return this.http.post(`/api/runs/${runId}/prompts/${promptId}`, answer);
   }
 

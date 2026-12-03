@@ -20,6 +20,7 @@ import {
 } from '@jeko/shared';
 import { runWorkflow, type Host } from './engine/engine.js';
 import type { Assistant, ContextProbe } from './agents/driver.js';
+import type { FilePicker } from './file-picker.js';
 import type { FolderPicker } from './folder-picker.js';
 import { deletePrompt, listPrompts, savePrompt } from './prompts.js';
 import { openWith, type OpenerFinder } from './open-with.js';
@@ -56,6 +57,8 @@ export interface ClientOptions {
   readLimits?: (() => Promise<UsageLimits | null>) | undefined;
   /** Dialogo di scelta cartella del PC; senza, le richieste ricevono un errore. */
   pickFolder?: FolderPicker | undefined;
+  /** Dialogo dei file da collegare a un messaggio. */
+  pickFiles?: FilePicker | undefined;
   /** Terminali e IDE del PC con cui aprire una cartella; senza, nessuno. */
   openers?: OpenerFinder | undefined;
   /** Sessioni degli agenti aperte fuori da Jeko; senza, le richieste ricevono un errore. */
@@ -334,19 +337,25 @@ export class RunnerClient {
 
   /** Un dialogo alla volta: un secondo, mentre il primo è aperto, riceve un errore. */
   private async pickFolder(msg: Extract<ServerToRunner, { type: 'folder.pick' }>): Promise<void> {
-    const reply = (path: string | null, error?: string) =>
-      this.raw({ type: 'folder.picked', requestId: msg.requestId, path, ...(error && { error }) });
-    const pick = this.opts.pickFolder;
+    const reply = (path: string | null, error?: string, paths?: string[]) =>
+      this.raw({
+        type: 'folder.picked',
+        requestId: msg.requestId,
+        path,
+        ...(paths && { paths }),
+        ...(error && { error }),
+      });
+    const pick = msg.files ? this.opts.pickFiles : this.opts.pickFolder;
     if (!pick) return reply(null, 'Dialogo non disponibile su questo sistema');
     if (this.picking) return reply(null, 'C’è già un dialogo aperto');
     this.picking = true;
     try {
-      reply(
-        await pick({
-          ...(msg.start && { start: msg.start }),
-          ...(msg.title && { title: msg.title }),
-        }),
-      );
+      const opts = {
+        ...(msg.start && { start: msg.start }),
+        ...(msg.title && { title: msg.title }),
+      };
+      if (msg.files) reply(null, undefined, await this.opts.pickFiles!(opts));
+      else reply(await this.opts.pickFolder!(opts));
     } catch (e) {
       this.log.warn(`dialogo della cartella: ${e instanceof Error ? e.message : String(e)}`);
       reply(null, 'Dialogo non riuscito');

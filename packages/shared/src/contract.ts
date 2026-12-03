@@ -280,3 +280,24 @@ export const UserSettingsSchema = Type.Object(
   { additionalProperties: false },
 );
 export type UserSettings = Static<typeof UserSettingsSchema>;
+
+/**
+ * Materiale da passare all'agente: copia (incollata o trascinata, salvata nella cartella dati)
+ * o collegamento (file già sul PC, passato col suo percorso). Solo in locale.
+ */
+export const AttachmentSchema = Type.Object(
+  {
+    id: Id,
+    kind: Type.Union([Type.Literal('copy'), Type.Literal('link')]),
+    name: Type.String({ minLength: 1, maxLength: 255 }),
+    /** Percorso assoluto sul PC: quello che riceve l'agente. */
+    path: Type.String({ minLength: 1, maxLength: 1000 }),
+    mime: Type.Optional(Type.String({ maxLength: 200 })),
+    size: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
+export type Attachment = Static<typeof AttachmentSchema>;
+
+/** Dimensione massima di una copia (50 MB). */
+export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;

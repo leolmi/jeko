@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import type { WebSocket } from 'ws';
 import {
+  agentAnswer,
   FINAL_STATUSES,
   folderKey,
   noExclusions,
   RunnerToServerSchema,
   validator,
+  withAttachments,
   type AdminMessage,
   type AgentInfo,
   type Answer,
@@ -127,6 +129,20 @@ export class RunnerHub {
     return this.request(timeoutMs, (requestId) => ({
       type: 'folder.pick',
       requestId,
+      ...(opts.start && { start: opts.start }),
+      ...(opts.title && { title: opts.title }),
+    }));
+  }
+
+  /**
+   * Apre sul PC del runner il dialogo dei file (più d'uno) e ne attende la risposta: i
+   * percorsi scelti, vuoto se l'utente annulla.
+   */
+  pickFiles(opts: { start?: string; title?: string }, timeoutMs = PICK_TIMEOUT_MS) {
+    return this.request<string[]>(timeoutMs, (requestId) => ({
+      type: 'folder.pick',
+      requestId,
+      files: true,
       ...(opts.start && { start: opts.start }),
       ...(opts.title && { title: opts.title }),
     }));
@@ -323,7 +339,7 @@ export class RunnerHub {
     if ((await this.runs.pendingCount(runId)) === 0) await this.setStatus(runId, 'running');
     else await this.sendPath(runId);
     // Se il runner non c'è, riceverà la risposta quando rimanda la richiesta.
-    this.sendRunner({ type: 'run.answer', runId, promptId, answer });
+    this.sendRunner({ type: 'run.answer', runId, promptId, answer: agentAnswer(answer) });
     return 'ok';
   }
 
@@ -375,7 +391,10 @@ export class RunnerHub {
         this.broadcast({ type: 'limits', limits: msg.limits });
         return;
       case 'folder.picked':
-        return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.path);
+        return this.settle(
+          msg.requestId,
+          msg.error ? new Error(msg.error) : (msg.paths ?? msg.path),
+        );
       case 'limits.result':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.limits);
       case 'assist.result':
@@ -457,7 +476,7 @@ export class RunnerHub {
         type: 'run.answer',
         runId: run.id,
         promptId: record.id,
-        answer: record.answer,
+        answer: agentAnswer(record.answer),
       });
       return;
     }
@@ -533,7 +552,8 @@ export class RunnerHub {
       type: 'run.start',
       runId: run.id,
       workflow: def.workflow,
-      request: run.request,
+      // L'agente riceve i percorsi degli allegati in fondo alla richiesta.
+      request: withAttachments(run.request, run.attachments),
       mode: run.mode,
       ...(run.inputs && { inputs: run.inputs }),
       ...(run.cwd && { cwd: run.cwd }),
@@ -543,6 +563,7 @@ export class RunnerHub {
       ...(run.agent && { agent: run.agent }),
       ...(agentId && { agentId }),
       ...(run.forkSession && { forkSession: run.forkSession }),
+      ...(run.dirs.length && { dirs: run.dirs }),
     });
     if (!sent) return 'offline';
     await this.setStatus(run.id, 'running');

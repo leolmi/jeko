@@ -4,11 +4,13 @@ import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { folderKey, HealthSchema } from '@jeko/shared';
+import { AttachmentStore } from './attachments/store.js';
 import { SettingsFile } from './data/files.js';
 import { NoteStore } from './notes/store.js';
 import { ProjectStore } from './projects/store.js';
 import { TemplateStore, type TemplateFile } from './projects/templates.js';
 import { appRoutes, type AppControl } from './routes/app.js';
+import { attachmentRoutes } from './routes/attachments.js';
 import { noteRoutes } from './routes/notes.js';
 import { projectRoutes } from './routes/projects.js';
 import { remoteRoutes } from './routes/remote.js';
@@ -104,11 +106,13 @@ export async function buildApp({
   await app.register(noteRoutes, { notes, projects });
   await app.register(templateRoutes, { templates, runs, hub });
   await app.register(workflowRoutes, { workflows, projects, hub });
-  await app.register(runRoutes, { runs, workflows, projects, hub });
+  const attachments = new AttachmentStore(dataDir);
+  await app.register(runRoutes, { runs, workflows, projects, hub, attachments });
   await app.register(statsRoutes, { runs, projects });
   await app.register(setupRoutes, { settings: settingsFile, workflows, hub, version: VERSION });
   await app.register(settingsRoutes, { settings, hub });
   await app.register(appRoutes, { control, runs, version: VERSION });
+  await app.register(attachmentRoutes, { attachments, hub });
 
   // Accesso remoto: le richieste dei dispositivi passano di qui (`inject`), solo quelle ammesse.
   const remoteStore = new RemoteStore(dataDir);

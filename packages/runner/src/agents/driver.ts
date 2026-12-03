@@ -68,6 +68,8 @@ export interface TurnStart {
   effort?: string | undefined;
   model?: string | undefined;
   exclude?: ContextExclusions | undefined;
+  /** Cartelle fuori dal progetto che l'agente può leggere (allegati). */
+  dirs?: string[] | undefined;
   permissions?: PermissionInput | undefined;
 }
 

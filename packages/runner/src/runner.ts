@@ -58,6 +58,7 @@ export async function startRunner(opts: {
     version: opts.version,
     dataDir,
     pickFolder: platform.folderPicker,
+    pickFiles: platform.filePicker,
     openers: platform.openers,
     // Le sessioni sono dell'agente fissato nella run, col comando delle impostazioni.
     sessions: sessionTools((id) => runAgent(id, agentsSettings), {
@@ -100,6 +101,7 @@ export async function startRunner(opts: {
         onLimits: (l) => reportLimits({ agent: driver.id, ...l, at: new Date().toISOString() }),
         ...(start.cwd !== undefined && { cwd: start.cwd }),
         ...(start.exclude && { exclude: start.exclude }),
+        ...(start.dirs?.length && { dirs: start.dirs }),
       });
     },
     onRunFinished: (runId) => processes.stopRun(runId),

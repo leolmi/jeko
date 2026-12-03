@@ -1,5 +1,6 @@
 import {
   DIRECT_FOLLOW_UP,
+  type Attachment,
   FINAL_STATUSES,
   type AgentUsage,
   type PolicyAction,
@@ -17,7 +18,7 @@ export interface Activity {
 }
 
 export type TimelineItem =
-  | { kind: 'request'; key: string; text: string; at: string }
+  | { kind: 'request'; key: string; text: string; attachments?: Attachment[]; at: string }
   | {
       kind: 'step';
       key: string;
@@ -52,7 +53,15 @@ export function buildTimeline(run: RunDetail): TimelineItem[] {
   // Di una nuova sessione la richiesta è il primo messaggio: arriva con i seguiti.
   const items: TimelineItem[] = run.blank
     ? []
-    : [{ kind: 'request', key: 'request', text: run.request, at: run.createdAt }];
+    : [
+        {
+          kind: 'request',
+          key: 'request',
+          text: run.request,
+          ...(run.attachments?.length && { attachments: run.attachments }),
+          at: run.createdAt,
+        },
+      ];
   /** Voce del passo ancora aperto, per stepId. */
   const open = new Map<string, StepItem>();
   /** Titoli dei passi visti negli eventi, per le richieste all'utente. */
@@ -177,12 +186,21 @@ export function buildTimeline(run: RunDetail): TimelineItem[] {
         : original;
     // Task diretto: il messaggio seguente è una richiesta dell'utente, non una domanda.
     if (record.prompt.stepId === DIRECT_FOLLOW_UP) {
-      const text = record.answer?.kind === 'ask' ? record.answer.value : null;
+      const answer = record.answer?.kind === 'ask' ? record.answer : null;
+      const text = answer?.value;
+      const attachments = answer?.attachments ?? [];
       if (text)
         entries.push({
           at: record.createdAt,
           order: 1,
-          add: () => items.push({ kind: 'request', key: record.id, text, at: record.createdAt }),
+          add: () =>
+            items.push({
+              kind: 'request',
+              key: record.id,
+              text,
+              ...(attachments.length && { attachments }),
+              at: record.createdAt,
+            }),
         });
       continue;
     }

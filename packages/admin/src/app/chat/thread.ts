@@ -20,6 +20,7 @@ import {
   DIRECT_WORKFLOW,
   FINAL_STATUSES,
   type Answer,
+  type Attachment,
   type RunDetail,
   type TaskProcess,
 } from '@jeko/shared';
@@ -39,6 +40,8 @@ import { PromptCard } from './prompt-card';
 import { buildBreakdown } from './breakdown';
 import { buildTimeline } from './timeline';
 import { UsageBar } from './usage-bar';
+import { AttachmentChips } from '../workspace/attachment-chips';
+import { AttachmentPreview } from '../workspace/attachment-preview';
 
 /** Filo di una run: la richiesta, l'avanzamento e le domande a cui rispondere. */
 @Component({
@@ -55,6 +58,8 @@ import { UsageBar } from './usage-bar';
     PromptCard,
     ModeBadge,
     UsageBar,
+    AttachmentChips,
+    AttachmentPreview,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex h-full flex-col' },
@@ -142,6 +147,14 @@ import { UsageBar } from './usage-bar';
                       <p class="text-sm leading-relaxed whitespace-pre-wrap">{{ item.text }}</p>
                     </div>
                   </div>
+                  @if (item.attachments; as files) {
+                    <jk-attachment-chips
+                      class="mt-1.5 justify-end"
+                      [items]="files"
+                      [url]="attachmentUrl"
+                      (opened)="preview.set($event)"
+                    />
+                  }
                 }
                 @case ('step') {
                   <div class="group">
@@ -396,6 +409,9 @@ import { UsageBar } from './usage-bar';
         </p>
       }
     </ng-template>
+    @if (preview(); as a) {
+      <jk-attachment-preview [item]="a" [src]="attachmentUrl(a)" (closed)="preview.set(null)" />
+    }
   `,
 })
 export class Thread {
@@ -404,6 +420,10 @@ export class Thread {
   readonly id = input.required<string>();
 
   protected readonly run = signal<RunDetail | null>(null);
+  /** Allegato ingrandito; i file stanno nella cartella del task. */
+  protected readonly preview = signal<Attachment | null>(null);
+  protected readonly attachmentUrl = (a: Attachment) =>
+    `/api/runs/${this.run()?.id ?? ''}/attachments/${a.id}`;
   protected readonly missing = signal(false);
   /** Task diretto, senza workflow di sviluppo: l'uscita si mostra come risposta. */
   protected readonly direct = computed(() => this.run()?.workflow === DIRECT_WORKFLOW);

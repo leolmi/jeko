@@ -104,6 +104,7 @@ export function claudeDriver(command: string[] = claudeCommand()): AgentDriver {
           permissionPromptTool: perms?.permissionPromptTool,
           settings: excludePlugins(t.dir, perms?.settings, t.exclude),
           exclude: t.exclude,
+          dirs: t.dirs,
         }),
         ...(perms?.env && { env: perms.env }),
       };

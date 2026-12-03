@@ -1,3 +1,4 @@
+import type { FilePicker } from '../file-picker.js';
 import type { FolderPicker } from '../folder-picker.js';
 import type { OpenerFinder } from '../open-with.js';
 import { linux, mac } from './posix.js';
@@ -25,6 +26,8 @@ export interface Platform {
   /** Chiude il processo e i suoi figli. */
   killTree(pid: number): void;
   folderPicker: FolderPicker | undefined;
+  /** Dialogo dei file da collegare a un messaggio (più d'uno). */
+  filePicker: FilePicker | undefined;
   /** Terminali e IDE installati, con cui aprire una cartella. */
   openers: OpenerFinder;
   /**

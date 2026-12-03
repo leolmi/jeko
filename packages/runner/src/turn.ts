@@ -34,6 +34,8 @@ export interface DurableTurnOptions {
   model?: string | undefined;
   /** Esclusioni dal contesto dell'agente, dal progetto. */
   exclude?: ContextExclusions | undefined;
+  /** Cartelle fuori dal progetto che l'agente può leggere (allegati). */
+  dirs?: string[] | undefined;
   /** Collega il turno ai permessi di Jeko; `token` c'è quando si riaggancia un turno. */
   permissions?: ((dir: string, token?: string) => TurnPermissions) | undefined;
   signal?: AbortSignal | undefined;
@@ -203,6 +205,7 @@ function spawnTurn(
       effort: o.effort,
       model: o.model,
       exclude: o.exclude,
+      dirs: o.dirs,
       permissions: perms?.input,
     });
     const child = spawnArgv([...o.agent.command, ...args], {

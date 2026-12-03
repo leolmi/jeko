@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -481,5 +482,128 @@ describe('finestre dell’app desktop', () => {
     const res = await app.inject({ method: 'POST', url: '/api/app/window', payload: info });
     expect(res.statusCode).toBe(409);
     await app.close();
+  });
+});
+
+describe('allegati', () => {
+  it('salva una copia, la mostra e la toglie', async () => {
+    const app = await buildApp({ dataDir: mkdtempSync(join(tmpdir(), 'jeko-att-')) });
+    const json = '{"a":1}';
+    const up = await app.inject({
+      method: 'POST',
+      url: `/api/attachments?name=${encodeURIComponent('dati.json')}`,
+      headers: { 'content-type': 'application/json' },
+      payload: json,
+    });
+    expect(up.statusCode).toBe(201);
+    const a = up.json() as { id: string; path: string; name: string; mime: string; size: number };
+    expect(a).toMatchObject({ kind: 'copy', name: 'dati.json', mime: 'application/json', size: 7 });
+    // Il file è lì col suo nome, com'era: l'agente lo legge dal percorso.
+    expect(readFileSync(a.path, 'utf8')).toBe(json);
+
+    const view = await app.inject(`/api/attachments/${a.id}`);
+    expect(view.statusCode).toBe(200);
+    expect(view.headers['content-type']).toContain('application/json');
+    expect(view.headers['content-security-policy']).toContain('sandbox');
+    expect(view.body).toBe(json);
+    expect((await app.inject(`/api/attachments/${a.id}/meta`)).json()).toEqual(a);
+
+    const del = () => app.inject({ method: 'DELETE', url: `/api/attachments/${a.id}` });
+    expect((await del()).statusCode).toBe(204);
+    expect((await del()).statusCode).toBe(404);
+    expect((await app.inject(`/api/attachments/${a.id}`)).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it('rende sicuro il nome e rifiuta un file vuoto', async () => {
+    const app = await buildApp({ dataDir: mkdtempSync(join(tmpdir(), 'jeko-att-')) });
+    const up = (name: string, payload: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/attachments?name=${encodeURIComponent(name)}`,
+        headers: { 'content-type': 'application/octet-stream' },
+        payload,
+      });
+    const res = await up('..\\..\\con:fig?.txt', 'x');
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ name: 'con_fig_.txt' });
+    expect(res.json()).not.toHaveProperty('mime');
+    expect((await up('vuoto.txt', '')).statusCode).toBe(400);
+    await app.close();
+  });
+});
+
+describe('allegati dei task', () => {
+  it('passano al task: copie nella sua cartella, percorsi e cartelle per l’agente', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'jeko-att-run-'));
+    const app = (await buildApp({ dataDir })) as JekoApp;
+    try {
+      const up = await app.inject({
+        method: 'POST',
+        url: '/api/attachments?name=foto.png',
+        headers: { 'content-type': 'image/png' },
+        payload: 'png',
+      });
+      const copy = up.json() as { id: string; path: string };
+      const linked = join(mkdtempSync(join(tmpdir(), 'jeko-link-')), 'doc.txt');
+      writeFileSync(linked, 'doc');
+      const link = { id: randomUUID(), kind: 'link', name: 'doc.txt', path: linked };
+
+      const start = (attachments: object[]) =>
+        app.inject({
+          method: 'POST',
+          url: '/api/runs',
+          payload: { request: 'Guarda', mode: 'headless', direct: true, attachments },
+        });
+      // Una copia che non c'è, o un collegamento a un file che non esiste, non vanno.
+      expect((await start([{ ...copy, id: randomUUID() }])).statusCode).toBe(400);
+      expect((await start([{ ...link, path: join(tmpdir(), 'manca.txt') }])).statusCode).toBe(400);
+
+      const res = await start([{ ...copy, path: 'C:/altrove.png' }, link]);
+      expect(res.statusCode).toBe(201);
+      const run = res.json() as { id: string; attachments: { path: string }[] };
+      const runDir = join(dataDir, 'runs', run.id, 'attachments');
+      expect(run.attachments[0]!.path).toBe(join(runDir, copy.id, 'foto.png'));
+      expect(run.attachments[1]!.path).toBe(linked);
+      expect(readFileSync(run.attachments[0]!.path, 'utf8')).toBe('png');
+      // La copia è passata al task: si vede da lì, non più fra quelle in attesa.
+      expect((await app.inject(`/api/attachments/${copy.id}`)).statusCode).toBe(404);
+      const view = await app.inject(`/api/runs/${run.id}/attachments/${copy.id}`);
+      expect(view.statusCode).toBe(200);
+      expect(view.body).toBe('png');
+
+      const [launch] = await app.jeko.runs.launchable();
+      expect(launch!.dirs).toEqual([runDir, join(linked, '..')]);
+      expect(launch!.attachments).toHaveLength(2);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('collegamenti', () => {
+  it('dei percorsi incollati tiene quelli che esistono', async () => {
+    const app = await buildApp({ dataDir: mkdtempSync(join(tmpdir(), 'jeko-links-')) });
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'jeko-linked-'));
+      const file = join(dir, 'nota.md');
+      writeFileSync(file, 'ciao');
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/attachments/links',
+        payload: { paths: [file, file, dir, join(dir, 'manca.txt'), 'relativo.txt'] },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject([
+        { kind: 'link', name: 'nota.md', path: file, size: 4 },
+        { kind: 'link', path: dir },
+      ]);
+      expect(res.json()).toHaveLength(2);
+      // Il dialogo dei file passa dal runner: senza runner non si apre.
+      const pick = await app.inject({ method: 'POST', url: '/api/attachments/pick', payload: {} });
+      expect(pick.statusCode).toBe(409);
+    } finally {
+      await app.close();
+    }
   });
 });

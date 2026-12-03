@@ -2,6 +2,7 @@ import { Type, type Static } from '@sinclair/typebox';
 import {
   AgentId,
   AgentsSettingsSchema,
+  AttachmentSchema,
   ContextExclusionsSchema,
   ContextInventorySchema,
   Id,
@@ -62,9 +63,17 @@ export const PromptSchema = Type.Union([
 export type Prompt = Static<typeof PromptSchema>;
 export type PromptKind = Prompt['kind'];
 
+/** Allegati di una richiesta o di un messaggio. */
+const Attachments = Type.Array(AttachmentSchema, { maxItems: 30 });
+
 export const AnswerSchema = Type.Union([
   Type.Object(
-    { kind: Type.Literal('ask'), value: Type.Union([Type.String(), Type.Null()]) },
+    {
+      kind: Type.Literal('ask'),
+      value: Type.Union([Type.String(), Type.Null()]),
+      /** Allegati del messaggio (task diretto che continua): l'agente riceve i percorsi. */
+      attachments: Type.Optional(Attachments),
+    },
     { additionalProperties: false },
   ),
   Type.Object(
@@ -180,6 +189,8 @@ export const RunnerToServerSchema = Type.Union([
     type: Type.Literal('folder.picked'),
     requestId: Type.String({ minLength: 1 }),
     path: Type.Union([Type.String(), Type.Null()]),
+    /** Con `files`: i file scelti (vuoto se l'utente ha annullato). */
+    paths: Type.Optional(Type.Array(Type.String())),
     error: Type.Optional(Type.String()),
   }),
   /** Prompt del progetto dopo l'operazione richiesta, o l'errore. */
@@ -264,6 +275,8 @@ export const RunStartSchema = Type.Object({
   agentId: Type.Optional(AgentId),
   /** Sessione di claude da cui ripartire (copiata) al primo turno: task che continua un altro. */
   forkSession: Type.Optional(Type.String({ minLength: 1 })),
+  /** Cartelle fuori dal progetto che l'agente può leggere: quelle degli allegati. */
+  dirs: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
 });
 export type RunStart = Static<typeof RunStartSchema>;
 
@@ -297,6 +310,8 @@ export const ServerToRunnerSchema = Type.Union([
     requestId: Type.String({ minLength: 1 }),
     start: Type.Optional(Type.String()),
     title: Type.Optional(Type.String({ maxLength: 200 })),
+    /** Scegli dei file (anche più d'uno) invece di una cartella. */
+    files: Type.Optional(Type.Boolean()),
   }),
   /** Prompt del progetto in `.jeko/prompts/`: elenco, salvataggio o eliminazione di uno. */
   Type.Object({
@@ -453,6 +468,8 @@ export const StartRunSchema = Type.Object(
     agent: Type.Optional(AgentChoiceSchema),
     /** Task diretto chiuso da cui continuare: claude riparte dalla sua conversazione. */
     from: Type.Optional(Id),
+    /** File da passare all'agente: le copie vanno nella cartella del task. */
+    attachments: Type.Optional(Attachments),
   },
   { additionalProperties: false },
 );
@@ -494,6 +511,8 @@ export const RunSummarySchema = Type.Object({
   agent: Type.Optional(AgentChoiceSchema),
   /** Sessione aperta fuori da Jeko: il task è in pausa finché non la si riprende. */
   external: Type.Optional(ExternalSessionSchema),
+  /** Allegati della richiesta, se ce ne sono. */
+  attachments: Type.Optional(Attachments),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

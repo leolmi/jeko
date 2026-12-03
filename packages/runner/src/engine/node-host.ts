@@ -28,6 +28,8 @@ export interface NodeHostOptions {
   permissions?: PermissionBridge;
   /** Esclusioni dal contesto dell'agente, dal progetto della run. */
   exclude?: ContextExclusions;
+  /** Cartelle fuori dal progetto che l'agente può leggere (allegati). */
+  dirs?: string[];
   /** Processi che restano attivi dopo il turno (strumento `start_process`), per questa run. */
   startProcess?: (req: { command: string; cwd: string }) => Promise<ProcessResponse>;
   /** Limiti d'uso dell'abbonamento letti nei turni dell'agente. */
@@ -80,6 +82,7 @@ export function createNodeHost(opts: NodeHostOptions): Host {
         effort: req.effort,
         model: req.model,
         exclude: opts.exclude,
+        dirs: opts.dirs,
         signal: req.signal,
         onActivity: req.onActivity,
         onLimits: opts.onLimits,

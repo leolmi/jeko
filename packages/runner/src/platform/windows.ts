@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { windowsFilePicker } from '../file-picker.js';
 import { windowsFolderPicker } from '../folder-picker.js';
 import type { Platform } from './index.js';
 import { windowsOpeners } from './windows-openers.js';
@@ -37,6 +38,7 @@ export const windows: Platform = {
   },
 
   folderPicker: windowsFolderPicker,
+  filePicker: windowsFilePicker,
 
   openers: windowsOpeners(),
   runInTerminal: windowsRunInTerminal,

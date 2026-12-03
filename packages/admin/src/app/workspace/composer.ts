@@ -8,7 +8,13 @@ import {
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import type { AgentChoice, RunMode } from '@jeko/shared';
+import {
+  ATTACHMENT_MAX_BYTES,
+  type AgentChoice,
+  type Attachment,
+  type RunMode,
+} from '@jeko/shared';
+import { Attachments } from '../core/attachments';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { Projects } from '../core/projects';
@@ -19,6 +25,9 @@ import { AgentChoiceSelect } from '../ui/agent-choice';
 import { Icon } from '../ui/icon';
 import { ModeBadge, TONES } from '../ui/mode-tone';
 import { Segmented, type SegmentOption } from '../ui/segmented';
+import { AttachmentChips } from './attachment-chips';
+import { pastedPaths } from './attachment-list';
+import { AttachmentPreview } from './attachment-preview';
 
 export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
 
@@ -28,7 +37,7 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
  */
 @Component({
   selector: 'jk-task-composer',
-  imports: [Icon, Segmented, ModeBadge, AgentChoiceSelect],
+  imports: [Icon, Segmented, ModeBadge, AgentChoiceSelect, AttachmentChips, AttachmentPreview],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col bg-surface px-6 py-3' },
   template: `
@@ -36,9 +45,37 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
       class="relative flex min-h-0 flex-col rounded-2xl border-2 bg-bg transition-colors"
       [class]="tone().border"
       [class.opacity-60]="!project()"
+      (dragover)="onDragOver($event)"
+      (dragleave)="onDragLeave($event)"
+      (drop)="onDrop($event)"
     >
+      @if (dragging()) {
+        <div
+          class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-bg/90 text-sm text-muted"
+        >
+          <jk-icon name="attach_file" [size]="18" class="mr-1.5" />
+          {{ i18n.t('attach.drop') }}
+        </div>
+      }
       <!-- Nell'angolo: non ruba una riga al testo, che a destra le lascia spazio. -->
       <jk-mode-badge class="absolute top-2 right-3" [tone]="tone()" [small]="true" />
+      @if (items().length || uploading()) {
+        <jk-attachment-chips
+          class="px-3 pt-2.5 pr-32"
+          [items]="items()"
+          [url]="draftUrl"
+          [removable]="true"
+          (opened)="preview.set($event)"
+          (removed)="removeAttachment($event)"
+        >
+          @if (uploading()) {
+            <span class="flex h-10 items-center gap-1.5 px-2 text-xs text-faint">
+              <jk-icon name="hourglass" [size]="14" class="animate-pulse" />
+              {{ i18n.t('attach.uploading') }}
+            </span>
+          }
+        </jk-attachment-chips>
+      }
       <textarea
         class="block min-h-[calc(1lh+0.75rem)] w-full resize-none bg-transparent pt-2.5 pr-32 pl-4 text-sm leading-relaxed outline-none [field-sizing:content]"
         [attr.aria-label]="i18n.t('composer.request')"
@@ -62,6 +99,7 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
         [value]="draft()"
         (input)="setDraft($any($event.target).value)"
         (keydown.enter)="onEnter($any($event))"
+        (paste)="onPaste($event)"
       ></textarea>
       <div class="flex flex-wrap items-center gap-3 px-3 pt-1 pb-1.5">
         <!-- Continuando un task, modalità, workflow e modello sono quelli del task: si vedono soltanto. -->
@@ -106,9 +144,22 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
           [disabled]="!!followUp()"
           [attr.title]="followUp() ? i18n.t('composer.fromTask') : null"
         />
+        <!-- Collega file del PC: il dialogo si apre col runner, i file restano dove sono. -->
+        <button
+          type="button"
+          class="jk-btn-ghost px-1.5 py-1"
+          [title]="i18n.t('attach.pick')"
+          [attr.aria-label]="i18n.t('attach.pick')"
+          [disabled]="!canAttach() || !rt.runner().connected"
+          (click)="pickFiles()"
+        >
+          <jk-icon name="attach_file" [size]="18" />
+        </button>
         <span class="hidden min-w-0 flex-1 truncate text-xs text-faint lg:inline">
           @if (error()) {
             <span class="text-red-600 dark:text-red-400">{{ i18n.t('composer.error') }}</span>
+          } @else if (attachError()) {
+            <span class="text-red-600 dark:text-red-400">{{ attachError() }}</span>
           } @else if (!rt.runner().connected) {
             {{ i18n.t('composer.queued') }}
           } @else if (busy() && !followUp()) {
@@ -137,6 +188,9 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
         </button>
       </div>
     </div>
+    @if (preview(); as a) {
+      <jk-attachment-preview [item]="a" [src]="draftUrl(a)" (closed)="preview.set(null)" />
+    }
   `,
 })
 export class TaskComposer {
@@ -146,6 +200,8 @@ export class TaskComposer {
   private readonly runs = inject(Runs);
   private readonly notes = inject(Notes);
   private readonly router = inject(Router);
+  private readonly attachments = inject(Attachments);
+  protected readonly draftUrl = (a: Attachment) => this.attachments.url(a);
 
   protected readonly project = this.projects.active;
   protected readonly draft = computed(() => {
@@ -199,6 +255,18 @@ export class TaskComposer {
   protected readonly tone = computed(() => (this.isDirect() ? TONES.direct : TONES.plan));
   protected readonly sending = signal(false);
   protected readonly error = signal(false);
+  /** Allegati della chat del progetto, in caricamento, ingrandito, trascinamento in corso. */
+  protected readonly items = computed(() => {
+    const p = this.project();
+    return p ? this.attachments.of(p.id) : [];
+  });
+  protected readonly uploading = computed(() => {
+    const p = this.project();
+    return p ? (this.attachments.uploading()[p.id] ?? 0) > 0 : false;
+  });
+  protected readonly preview = signal<Attachment | null>(null);
+  protected readonly dragging = signal(false);
+  protected readonly attachError = signal('');
   protected readonly valid = computed(
     () => !!this.project()?.path && !this.followUp()?.paused && this.draft().trim().length > 0,
   );
@@ -214,6 +282,103 @@ export class TaskComposer {
     this.projects.setDraft(p.id, text);
     // Svuotata la chat, le note messe lì tornano da fare.
     if (!text.trim()) this.notes.dropPending(p.id);
+  }
+
+  /** Incollando dei file (anche un'immagine dagli appunti) diventano allegati; il testo no. */
+  protected onPaste(e: ClipboardEvent): void {
+    if (!this.canAttach()) return;
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (files.length) {
+      e.preventDefault();
+      void this.attach(files);
+      return;
+    }
+    // Solo percorsi (es. "Copia come percorso"): diventano collegamenti se esistono.
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    const paths = pastedPaths(text);
+    if (!paths) return;
+    e.preventDefault();
+    const area = e.target as HTMLTextAreaElement;
+    const at = { start: area.selectionStart, end: area.selectionEnd };
+    void this.linkPasted(paths, text, area, at);
+  }
+
+  /** Se qualche percorso non esiste, il testo incollato torna testo, dov'era il cursore. */
+  private async linkPasted(
+    paths: string[],
+    text: string,
+    area: HTMLTextAreaElement,
+    at: { start: number; end: number },
+  ): Promise<void> {
+    const p = this.project();
+    if (!p) return;
+    let linked = false;
+    try {
+      linked = await this.attachments.link(p.id, paths);
+    } catch {
+      /* il testo resta testo */
+    }
+    if (linked) return;
+    area.setRangeText(text, at.start, at.end, 'end');
+    this.setDraft(area.value);
+  }
+
+  protected async pickFiles(): Promise<void> {
+    const p = this.project();
+    if (!p || !this.canAttach()) return;
+    this.attachError.set('');
+    try {
+      await this.attachments.pick(p.id, p.path);
+    } catch {
+      this.attachError.set(this.i18n.t('attach.pick.error'));
+    }
+  }
+
+  protected onDragOver(e: DragEvent): void {
+    if (!this.canAttach() || !e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    this.dragging.set(true);
+  }
+
+  protected onDragLeave(e: DragEvent): void {
+    // Passando sopra un elemento interno non si esce dal riquadro.
+    const to = e.relatedTarget as Node | null;
+    if (!to || !(e.currentTarget as Node).contains(to)) this.dragging.set(false);
+  }
+
+  protected onDrop(e: DragEvent): void {
+    this.dragging.set(false);
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length || !this.canAttach()) return;
+    e.preventDefault();
+    void this.attach(files);
+  }
+
+  protected removeAttachment(a: Attachment): void {
+    const p = this.project();
+    if (p) this.attachments.remove(p.id, a);
+  }
+
+  protected canAttach(): boolean {
+    return !!this.project()?.path && !this.followUp()?.paused;
+  }
+
+  private async attach(files: File[]): Promise<void> {
+    const p = this.project();
+    if (!p) return;
+    this.attachError.set('');
+    const failed = await this.attachments.upload(p.id, files);
+    const first = failed[0];
+    if (first)
+      this.attachError.set(
+        first.tooBig
+          ? this.i18n.t('attach.tooBig', {
+              mb: ATTACHMENT_MAX_BYTES / 1024 / 1024,
+              name: first.name,
+            })
+          : this.i18n.t('attach.error', { name: first.name }),
+      );
   }
 
   /** Invio manda il messaggio; Ctrl+Invio (o Maiusc+Invio) va a capo. */
@@ -236,9 +401,12 @@ export class TaskComposer {
     this.sending.set(true);
     this.error.set(false);
     const request = this.draft().trim();
+    const files = this.items();
     const done = () => {
       this.sending.set(false);
       this.projects.setDraft(p.id, '');
+      // Gli allegati sono passati al task: la chat riparte vuota.
+      this.attachments.clear(p.id);
     };
     const error = () => {
       this.sending.set(false);
@@ -247,7 +415,7 @@ export class TaskComposer {
     // Task diretto aperto in pagina: il messaggio lo continua, non ne avvia uno nuovo.
     const f = this.followUp();
     if (f) {
-      this.runs.continue(f.runId, f.promptId, request).subscribe({
+      this.runs.continue(f.runId, f.promptId, request, files).subscribe({
         next: () => {
           this.notes.linkRun(p.id, f.runId);
           done();
@@ -264,6 +432,7 @@ export class TaskComposer {
         cwd: p.path,
         ...((this.direct() || from) && { direct: true }),
         ...(from && { from }),
+        ...(files.length && { attachments: files }),
         ...(Object.keys(this.agent()).length && { agent: this.agent() }),
       })
       .subscribe({

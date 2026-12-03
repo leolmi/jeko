@@ -1,4 +1,5 @@
 export * from './contract.js';
+export * from './attachments.js';
 export * from './knowledge.js';
 export * from './limits.js';
 export * from './protocol.js';

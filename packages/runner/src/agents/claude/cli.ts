@@ -26,6 +26,8 @@ export interface TurnInput {
   env?: Record<string, string> | undefined;
   /** Cosa togliere dal contesto (i plugin passano invece dalle impostazioni). */
   exclude?: ContextExclusions | undefined;
+  /** Cartelle in più a cui l'agente può accedere (`--add-dir`): quelle degli allegati. */
+  dirs?: string[] | undefined;
 }
 
 /**
@@ -62,6 +64,7 @@ export function claudeArgs(input: Omit<TurnInput, 'prompt' | 'cwd' | 'env'>): st
   if (input.mcpConfig) args.push('--mcp-config', input.mcpConfig);
   if (input.permissionPromptTool) args.push('--permission-prompt-tool', input.permissionPromptTool);
   if (input.settings) args.push('--settings', input.settings);
+  for (const d of input.dirs ?? []) args.push('--add-dir', d);
   args.push('--append-system-prompt', TURN_NOTE);
   const deny = [
     ...NON_INTERACTIVE_TOOLS,

@@ -2,6 +2,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
+import { pickedLines, type FilePicker } from '../file-picker.js';
 import type { FolderPicker } from '../folder-picker.js';
 import { run as collect } from '../spawn.js';
 import {
@@ -144,6 +145,65 @@ export const macFolderPicker: FolderPicker = async ({ start, title }) => {
   throw new Error(res.stderr.trim() || `osascript è uscito con ${res.code}`);
 };
 
+/** File da collegare: zenity o kdialog, con più scelte, un percorso per riga. */
+export const linuxFilePicker: FilePicker = async ({ start, title }) => {
+  const tries: string[][] = [
+    [
+      'zenity',
+      '--file-selection',
+      '--multiple',
+      '--separator=\n',
+      ...(title ? ['--title', title] : []),
+      ...(start ? [`--filename=${start.replace(/\/*$/, '/')}`] : []),
+    ],
+    [
+      'kdialog',
+      '--getopenfilename',
+      start || homedir(),
+      '--multiple',
+      '--separate-output',
+      ...(title ? ['--title', title] : []),
+    ],
+  ];
+  for (const argv of tries) {
+    const res = await collect(argv);
+    if (res.code === -1 && /ENOENT/.test(res.stderr)) continue; // non installato
+    if (res.code === 0) return pickedLines(res.stdout);
+    if (res.code === 1) return []; // annullato
+    throw new Error(res.stderr.trim() || `${argv[0]} è uscito con ${res.code}`);
+  }
+  throw new Error('Per il dialogo dei file serve zenity o kdialog');
+};
+
+/** `choose file` di AppleScript con più scelte; annullare è l'errore -128. */
+export const macFilePicker: FilePicker = async ({ start, title }) => {
+  const script = [
+    'on run argv',
+    'set t to item 1 of argv',
+    'set s to item 2 of argv',
+    'if s is "" then',
+    'set picked to choose file with prompt t with multiple selections allowed',
+    'else',
+    'set picked to choose file with prompt t default location (POSIX file s) with multiple selections allowed',
+    'end if',
+    'set out to ""',
+    'repeat with f in picked',
+    'set out to out & POSIX path of f & linefeed',
+    'end repeat',
+    'return out',
+    'end run',
+  ];
+  const res = await collect([
+    'osascript',
+    ...script.flatMap((l) => ['-e', l]),
+    title ?? '',
+    start ?? '',
+  ]);
+  if (res.code === 0) return pickedLines(res.stdout);
+  if (/-128/.test(res.stderr)) return [];
+  throw new Error(res.stderr.trim() || `osascript è uscito con ${res.code}`);
+};
+
 /** Cerca un comando nelle cartelle date. */
 const command = (name: string, dirs: string[]) => dirs.map((d) => join(d, name)).find(isFile);
 
@@ -248,6 +308,7 @@ export function linux(arch: string): Platform {
     dataHome: (env) => env['XDG_DATA_HOME'] || join(homedir(), '.local', 'share'),
     packageKey: arch === 'x64' ? 'linux-x64' : arch === 'arm64' ? 'linux-arm64' : null,
     folderPicker: linuxFolderPicker,
+    filePicker: linuxFilePicker,
     openers: linuxOpeners,
     runInTerminal: linuxRunInTerminal,
     openUri: (uri) => launch('xdg-open', [uri], homedir()),
@@ -260,6 +321,7 @@ export const mac: Platform = {
   dataHome: () => join(homedir(), 'Library', 'Application Support'),
   packageKey: 'mac-universal',
   folderPicker: macFolderPicker,
+  filePicker: macFilePicker,
   openers: macOpeners,
   runInTerminal: macRunInTerminal,
   openUri: (uri) => launch('open', [uri], homedir()),

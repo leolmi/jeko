@@ -13,12 +13,15 @@ import {
   RunSummarySchema,
   StartRunSchema,
   TaskProcessSchema,
+  type Attachment,
 } from '@jeko/shared';
 import { Type } from '@sinclair/typebox';
+import type { AttachmentStore } from '../attachments/store.js';
 import type { ProjectStore } from '../projects/store.js';
 import type { RunnerHub } from '../runs/hub.js';
 import type { RunStore } from '../runs/store.js';
 import type { WorkflowStore } from '../workflows/store.js';
+import { sendAttachment } from './attachments.js';
 
 const RunParams = Type.Object({ id: Id });
 const Message = Type.Object({ message: Type.String() });
@@ -30,7 +33,12 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
   workflows: WorkflowStore;
   projects: ProjectStore;
   hub: RunnerHub;
-}> = async (app, { runs, workflows, projects, hub }) => {
+  attachments: AttachmentStore;
+}> = async (app, { runs, workflows, projects, hub, attachments }) => {
+  /** Le copie passano nella cartella del task, che le tiene (e le cancella) con sé. */
+  const adopt = (runId: string, list: Attachment[]) =>
+    attachments.move(list, runs.attachmentsDir(runId));
+
   app.get('/api/runs', { schema: { response: { 200: Type.Array(RunSummarySchema) } } }, () =>
     runs.list(),
   );
@@ -54,7 +62,9 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
       },
     },
     async (req, reply) => {
-      const { version, direct, agent: choice, from, ...body } = req.body;
+      const { version, direct, agent: choice, from, attachments: sent, ...body } = req.body;
+      const files = attachments.resolve(sent ?? []);
+      if (!files) return reply.code(400).send({ message: 'Allegato non trovato' });
       const project = await projects.byPath(req.body.cwd);
       // Ragionamento e modello: quelli del task, campo per campo, su quelli del progetto.
       const rest = { ...body, agent: { ...project?.agent, ...choice } };
@@ -71,6 +81,7 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
           definition,
           ...(source && { from, forkSession: source.sessionId, agentId: source.agentId }),
         });
+        await runs.setAttachments(run.id, adopt(run.id, files));
         await hub.start();
         return reply.code(201).send((await runs.get(run.id))!);
       }
@@ -86,6 +97,7 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
         version: def.version,
         definition: def.workflow,
       });
+      await runs.setAttachments(run.id, adopt(run.id, files));
       await hub.start();
       return reply.code(201).send((await runs.get(run.id))!);
     },
@@ -95,7 +107,14 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
     '/api/runs/:id/prompts/:promptId',
     { schema: { params: Type.Object({ id: Id, promptId: Id }), body: AnswerSchema } },
     async (req, reply) => {
-      const outcome = await hub.answer(req.params.id, req.params.promptId, req.body);
+      let answer = req.body;
+      if (answer.kind === 'ask' && answer.attachments?.length) {
+        const files = attachments.resolve(answer.attachments);
+        if (!files) return reply.code(400).send({ message: 'Allegato non trovato' });
+        if (!(await runs.get(req.params.id))) return reply.callNotFound();
+        answer = { ...answer, attachments: adopt(req.params.id, files) };
+      }
+      const outcome = await hub.answer(req.params.id, req.params.promptId, answer);
       switch (outcome) {
         case 'ok':
           return reply.code(204).send();
@@ -110,6 +129,16 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
             .code(409)
             .send({ message: 'Sessione aperta fuori da Jeko: riprendila prima di continuare' });
       }
+    },
+  );
+
+  // Copia allegata al task, per vederla dopo l'invio.
+  app.get(
+    '/api/runs/:id/attachments/:attachment',
+    { schema: { params: Type.Object({ id: Id, attachment: Id }) } },
+    async (req, reply) => {
+      const a = runs.attachment(req.params.id, req.params.attachment);
+      return a ? sendAttachment(reply, a) : reply.callNotFound();
     },
   );
 
