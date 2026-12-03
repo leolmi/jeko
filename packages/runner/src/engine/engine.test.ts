@@ -400,6 +400,52 @@ steps:
     ]);
   });
 
+  it('nel task diretto un turno fallito non chiude il task: si riprende nella stessa sessione', async () => {
+    let n = 0;
+    const f = fakeHost({
+      answers: ['continua', ''],
+      agent: async () =>
+        ++n === 1
+          ? { ok: false, output: 'You’ve hit your limit', sessionId: 'sess' }
+          : { ok: true, output: 'fatto', sessionId: 'sess' },
+    });
+    const out = await run(directWorkflow(), f);
+    expect(out.status).toBe('done');
+    expect(f.asked).toEqual(['seguito', 'seguito']);
+    expect(f.agentCalls.map((c) => [c.stepId, c.sessionId])).toEqual([
+      ['diretto', undefined],
+      ['diretto-2', 'sess'],
+    ]);
+    expect(out.state.steps['diretto']).toEqual({ ok: false, output: 'You’ve hit your limit' });
+  });
+
+  it('nel task diretto una nuova sessione azzera quella di claude senza copiare l’origine', async () => {
+    const f = fakeHost({});
+    const replies = [
+      { text: 'primo' },
+      { text: null, newSession: true },
+      { text: 'dopo' },
+      { text: null },
+    ];
+    f.host.followUp = async () => replies.shift()!;
+    const out = await runWorkflow(
+      {
+        runId: 'r5',
+        workflow: directWorkflow(),
+        request: 'inizio',
+        mode: 'checkpoint',
+        forkSession: 'vecchia',
+      },
+      f.host,
+    );
+    expect(out.status).toBe('done');
+    expect(f.agentCalls.map((c) => [c.instructions, c.sessionId, c.fork])).toEqual([
+      ['inizio', 'vecchia', true],
+      ['primo', 'sess', undefined],
+      ['dopo', undefined, undefined],
+    ]);
+  });
+
   it('somma tempi e token per passo (con le revisioni) e per run', async () => {
     const w = wf(`
 name: t

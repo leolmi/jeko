@@ -125,11 +125,6 @@ export class Notes {
     for (const id of ids) this.patch(id, { runId, status: 'working' });
   }
 
-  /** Il task ne continua un altro (nuova sessione): le sue note in lavorazione passano a lui. */
-  moveRun(from: string, to: string): void {
-    for (const n of this.ofRun(from)) this.patch(n.id, { runId: to });
-  }
-
   /** Chiuso il task: le sue note sono lavorate (escono dall'elenco) o tornano da fare. */
   settleRun(runId: string, done: boolean): void {
     for (const n of this.ofRun(runId)) this.settle(n, done);

@@ -223,23 +223,6 @@ export class RunStore {
     return { cwd: run.cwd, sessionId, ...(run.agentId && { agentId: run.agentId }) };
   }
 
-  /** Nuova sessione con le caratteristiche di un task diretto; null se non è diretto. */
-  async createLike(id: string): Promise<RunSummary | null> {
-    const run = this.runs.get(id);
-    if (!run || run.workflow !== DIRECT_WORKFLOW) return null;
-    return this.create({
-      workflow: run.workflow,
-      version: run.version,
-      request: '',
-      mode: run.mode,
-      blank: true,
-      ...(run.cwd && { cwd: run.cwd }),
-      ...(run.definition && { definition: run.definition }),
-      ...(run.agent && { agent: run.agent }),
-      ...(run.agentId && { agentId: run.agentId }),
-    });
-  }
-
   async get(id: string): Promise<RunSummary | null> {
     const run = this.runs.get(id);
     return run ? summary(run) : null;

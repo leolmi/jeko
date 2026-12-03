@@ -73,6 +73,8 @@ export const AnswerSchema = Type.Union([
       value: Type.Union([Type.String(), Type.Null()]),
       /** Allegati del messaggio (task diretto che continua): l'agente riceve i percorsi. */
       attachments: Type.Optional(Attachments),
+      /** Task diretto in attesa: la sessione dell'agente riparte vuota, il task continua. */
+      newSession: Type.Optional(Type.Boolean()),
     },
     { additionalProperties: false },
   ),

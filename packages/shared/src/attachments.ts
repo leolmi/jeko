@@ -15,5 +15,6 @@ export function withAttachments(text: string, attachments: readonly Attachment[]
 /** Risposta come la riceve l'agente: un messaggio con allegati diventa testo con i percorsi. */
 export function agentAnswer(answer: Answer): Answer {
   if (answer.kind !== 'ask' || !answer.attachments?.length) return answer;
-  return { kind: 'ask', value: withAttachments(answer.value ?? '', answer.attachments) };
+  const { attachments, ...rest } = answer;
+  return { ...rest, value: withAttachments(answer.value ?? '', attachments) };
 }

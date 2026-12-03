@@ -100,8 +100,17 @@ export interface ExecResult {
 
 export type Review = { ok: true } | { ok: false; feedback: string };
 
+/** Risposta al messaggio seguente di un task diretto. */
+export interface FollowUp {
+  text: string | null;
+  /** L'utente rinnova la sessione: il task continua, il turno seguente parte vuoto. */
+  newSession?: boolean;
+}
+
 export interface Host {
   ask(req: AskRequest): Promise<string | null>;
+  /** Messaggio seguente di un task diretto; senza, si usa `ask` (nessuna nuova sessione). */
+  followUp?(req: AskRequest): Promise<FollowUp>;
   approve(req: ApproveRequest): Promise<{ approved: boolean; note?: string }>;
   /** Solo in modalità interactive, dopo ogni passo agent. */
   review(req: { stepId: string; output: string }): Promise<Review>;
@@ -285,16 +294,25 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
   }
 
   /**
-   * Task diretto: dopo la risposta resta aperto. Ogni messaggio dell'utente è un nuovo passo
-   * agent nella stessa sessione di claude; nessun messaggio chiude il task.
+   * Task diretto: dopo la risposta (anche un errore, es. limite d'uso) resta aperto. Ogni
+   * messaggio dell'utente è un nuovo passo agent nella stessa sessione di claude; una nuova
+   * sessione la azzera senza chiudere il task; nessun messaggio chiude il task.
    */
   async function followUps(): Promise<void> {
     const base = wf.steps.find((s) => s.type === 'agent');
     if (!base) return;
     for (;;) {
-      const text = (
-        await host.ask({ stepId: DIRECT_FOLLOW_UP, question: 'Altro?', required: false })
-      )?.trim();
+      const req = { stepId: DIRECT_FOLLOW_UP, question: 'Altro?', required: false };
+      const next: FollowUp = host.followUp
+        ? await host.followUp(req)
+        : { text: await host.ask(req) };
+      if (next.newSession) {
+        delete state.sessionId;
+        state.renewed = true;
+        emit({ type: 'state', state });
+        continue;
+      }
+      const text = next.text?.trim();
       if (!text) return;
       const n = Object.keys(state.steps).filter((id) => id.startsWith(base.id)).length + 1;
       const step = { ...base, id: n === 1 ? base.id : `${base.id}-${n}` };
@@ -343,10 +361,12 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
         ...(step.tools && { tools: step.tools }),
         ...(effort && { effort }),
         ...(model && { model }),
-        // Senza sessione propria, il primo turno copia quella del task da cui si continua.
+        // Senza sessione propria, il primo turno copia quella del task da cui si continua
+        // (non dopo una nuova sessione chiesta dall'utente).
         ...(state.sessionId !== undefined
           ? { sessionId: state.sessionId }
-          : opts.forkSession !== undefined && { sessionId: opts.forkSession, fork: true }),
+          : opts.forkSession !== undefined &&
+            !state.renewed && { sessionId: opts.forkSession, fork: true }),
         gates: { policies: wf.policies ?? [], mode },
         authorize: async (call) => {
           const { actions, command } = classifyTool(call, local(cwd));
@@ -365,6 +385,9 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
       }
       // Senza modello scelto, quello del turno è il predefinito di claude in quella cartella.
       record(step.id, res.ok, res.output, usage, model ? undefined : res.model);
+      // Task diretto: il turno fallito (es. limite d'uso) non chiude il task, che aspetta il
+      // messaggio seguente nella stessa sessione. Annullato: l'attesa si interrompe da sé.
+      if (!res.ok && wf.name === DIRECT_WORKFLOW && !opts.signal?.aborted) return;
       if (!res.ok) throw new Stop('failed', `Il passo '${step.id}' è fallito`);
 
       if (mode !== 'interactive') return;

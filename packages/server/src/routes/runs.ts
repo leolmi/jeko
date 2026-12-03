@@ -142,13 +142,13 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
     },
   );
 
-  // Chiude un task diretto in attesa e ne apre uno nuovo, vuoto, con le stesse caratteristiche.
+  // Nuova sessione in un task diretto in attesa: il task (e le sue note) resta lo stesso.
   app.post(
     '/api/runs/:id/renew',
     {
       schema: {
         params: RunParams,
-        response: { 201: RunSummarySchema, 409: Type.Object({ message: Type.String() }) },
+        response: { 204: Type.Null(), 409: Type.Object({ message: Type.String() }) },
       },
     },
     async (req, reply) => {
@@ -157,15 +157,14 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
       const follow = run.prompts.find(
         (p) => p.status === 'pending' && p.prompt.stepId === DIRECT_FOLLOW_UP,
       );
-      const closed =
+      const renewed =
         run.workflow === DIRECT_WORKFLOW &&
         !!follow &&
-        (await hub.answer(run.id, follow.id, { kind: 'ask', value: null })) === 'ok';
-      const next = closed ? await runs.createLike(run.id) : null;
-      if (!next)
+        (await hub.answer(run.id, follow.id, { kind: 'ask', value: null, newSession: true })) ===
+          'ok';
+      if (!renewed)
         return reply.code(409).send({ message: 'Il task non è in attesa di un messaggio' });
-      await hub.start();
-      return reply.code(201).send((await runs.get(next.id))!);
+      return reply.code(204).send(null);
     },
   );
 

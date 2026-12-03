@@ -715,9 +715,16 @@ function promptCard(p) {
 
 function feed(d) {
   // I messaggi seguenti dell'utente (task diretto) fra gli eventi, in ordine di tempo.
+  // Con una nuova sessione il task continua, ma l'agente riparte da zero.
   const said = d.prompts
-    .filter((p) => p.prompt.stepId === DIRECT_FOLLOW_UP && p.answer?.value)
-    .map((p) => ({ at: p.createdAt, you: p.answer.value }));
+    .filter(
+      (p) => p.prompt.stepId === DIRECT_FOLLOW_UP && (p.answer?.value || p.answer?.newSession),
+    )
+    .map((p) =>
+      p.answer.newSession
+        ? { at: p.createdAt, session: true }
+        : { at: p.createdAt, you: p.answer.value },
+    );
   const items = [...d.events, ...said].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   const lines = [];
   // Testo lungo: si vedono le prime righe, il resto su richiesta.
@@ -730,6 +737,10 @@ function feed(d) {
   };
   items.forEach((item, i) => {
     const key = `${item.at}|${i}`;
+    if (item.session) {
+      lines.push(`<p class="muted">— ${t('feed.newSession')} —</p>`);
+      return;
+    }
     if (item.you) {
       lines.push(`<p class="you"><b>${t('feed.you')}</b> ${esc(item.you)}</p>`);
       return;

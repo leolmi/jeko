@@ -282,6 +282,14 @@ import { AttachmentPreview } from '../workspace/attachment-preview';
                     (answer)="answer(item.record.id, $event)"
                   />
                 }
+                @case ('session') {
+                  <div class="mt-4 flex items-center gap-3 text-xs text-muted">
+                    <span class="h-px flex-1 bg-line"></span>
+                    <jk-icon name="refresh" [size]="14" class="text-faint" />
+                    <span>{{ i18n.t('thread.session.new') }}</span>
+                    <span class="h-px flex-1 bg-line"></span>
+                  </div>
+                }
                 @case ('finished') {
                   <div class="mt-4 flex items-center gap-3 text-xs text-muted">
                     <span class="h-px flex-1 bg-line"></span>
@@ -348,7 +356,7 @@ import { AttachmentPreview } from '../workspace/attachment-preview';
                   {{ i18n.t('thread.followUp.close') }}
                 </button>
                 <button type="button" role="menuitem" [class]="ITEM" (click)="renewTask(r.id)">
-                  <jk-icon name="add" [size]="16" class="text-faint" />
+                  <jk-icon name="refresh" [size]="16" class="text-faint" />
                   {{ i18n.t('thread.followUp.renew') }}
                 </button>
               </jk-menu>
@@ -597,12 +605,9 @@ export class Thread {
     });
   }
 
-  /** Chiude il task e apre una nuova sessione con le stesse caratteristiche (e le sue note). */
+  /** Nuova sessione nello stesso task: le note restano sue, si resta qui. */
   protected renewTask(runId: string): void {
-    this.leave(this.runs.renew(runId), (next) => {
-      this.notes.moveRun(runId, next.id);
-      return ['/runs', next.id];
-    });
+    this.leave(this.runs.renew(runId), () => null);
   }
 
   /**

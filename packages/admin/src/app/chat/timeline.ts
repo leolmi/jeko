@@ -41,7 +41,9 @@ export type TimelineItem =
       at: string;
     }
   | { kind: 'prompt'; key: string; record: PromptRecord; stepTitle?: string; at: string }
-  | { kind: 'finished'; key: string; status: RunStatus; error?: string; at: string };
+  | { kind: 'finished'; key: string; status: RunStatus; error?: string; at: string }
+  /** Task diretto: da qui l'agente lavora in una sessione nuova. */
+  | { kind: 'session'; key: string; at: string };
 
 type StepItem = Extract<TimelineItem, { kind: 'step' }>;
 
@@ -189,6 +191,12 @@ export function buildTimeline(run: RunDetail): TimelineItem[] {
       const answer = record.answer?.kind === 'ask' ? record.answer : null;
       const text = answer?.value;
       const attachments = answer?.attachments ?? [];
+      if (answer?.newSession)
+        entries.push({
+          at: record.createdAt,
+          order: 1,
+          add: () => items.push({ kind: 'session', key: record.id, at: record.createdAt }),
+        });
       if (text)
         entries.push({
           at: record.createdAt,

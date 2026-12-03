@@ -275,50 +275,34 @@ describe('server', () => {
     }
   });
 
-  it('chiude un task diretto e ne apre uno nuovo con le stesse caratteristiche', async () => {
+  it('rinnova la sessione di un task diretto in attesa senza aprirne un altro', async () => {
     const { runs } = (app as JekoApp).jeko;
     const old = await app.inject({
       method: 'POST',
       url: '/api/runs',
-      payload: {
-        request: 'ciao',
-        mode: 'interactive',
-        cwd: 'C:/dev/x',
-        direct: true,
-        agent: { model: 'opus' },
-      },
+      payload: { request: 'ciao', mode: 'interactive', cwd: 'C:/dev/x', direct: true },
     });
     const { id } = old.json() as { id: string };
     const renew = () => app.inject({ method: 'POST', url: `/api/runs/${id}/renew`, payload: {} });
     // Non è ancora in attesa di un messaggio.
     expect((await renew()).statusCode).toBe(409);
 
-    const follow = {
-      kind: 'ask' as const,
+    const p1 = '00000000-0000-4000-8000-0000000000a1';
+    await runs.addPrompt(id, p1, {
+      kind: 'ask',
       stepId: 'seguito',
       question: 'Altro?',
       required: false,
-    };
-    const p1 = '00000000-0000-4000-8000-0000000000a1';
-    await runs.addPrompt(id, p1, follow);
-    const res = await renew();
-    expect(res.statusCode).toBe(201);
-    const next = res.json() as { id: string };
-    expect(next).toMatchObject({
-      request: '',
-      blank: true,
-      workflow: 'diretto',
-      mode: 'interactive',
-      cwd: 'C:/dev/x',
-      agent: { model: 'opus' },
     });
-    expect((await runs.getPrompt(p1))?.answer).toEqual({ kind: 'ask', value: null });
-
-    // Il primo messaggio dà il nome al task.
-    const p2 = '00000000-0000-4000-8000-0000000000a2';
-    await runs.addPrompt(next.id, p2, follow);
-    await runs.answerPrompt(p2, { kind: 'ask', value: 'fai i test' });
-    expect((await runs.get(next.id))?.request).toBe('fai i test');
+    const before = (await runs.list()).length;
+    expect((await renew()).statusCode).toBe(204);
+    expect((await runs.getPrompt(p1))?.answer).toEqual({
+      kind: 'ask',
+      value: null,
+      newSession: true,
+    });
+    expect((await runs.list()).length).toBe(before);
+    expect((await runs.get(id))?.status).not.toBe('done');
   });
 
   it('con la sessione aperta fuori da Jeko il task è in pausa: si chiude ma non si continua', async () => {

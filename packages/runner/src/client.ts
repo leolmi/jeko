@@ -29,7 +29,7 @@ import { Journals } from './journal.js';
 import type { LinkSocket } from './link.js';
 
 /** La parte dell'host che passa dal server: domande, approvazioni, revisioni ed eventi. */
-export type RemoteIo = Pick<Host, 'ask' | 'approve' | 'review' | 'emit'>;
+export type RemoteIo = Pick<Host, 'ask' | 'followUp' | 'approve' | 'review' | 'emit'>;
 export type HostFactory = (
   io: RemoteIo,
   start: RunStart,
@@ -510,6 +510,10 @@ export class RunnerClient {
     const io: RemoteIo = {
       emit: (event) => this.emit(event),
       ask: async (req) => (await request({ kind: 'ask', ...req })).value,
+      followUp: async (req) => {
+        const a = await request({ kind: 'ask', ...req });
+        return { text: a.value, ...(a.newSession && { newSession: true }) };
+      },
       approve: async (req) => {
         const a = await request({ kind: 'approve', ...req });
         return { approved: a.approved, ...(a.note !== undefined && { note: a.note }) };

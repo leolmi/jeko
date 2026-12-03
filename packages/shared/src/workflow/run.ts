@@ -56,6 +56,8 @@ export const RunStateSchema = Type.Object({
   retries: Type.Record(Type.String(), Type.Integer({ minimum: 0 })),
   steps: Type.Record(Type.String(), StepResultSchema),
   sessionId: Type.Optional(Type.String()),
+  /** Sessione rinnovata dall'utente: il turno seguente parte vuoto, senza copiare quella d'origine. */
+  renewed: Type.Optional(Type.Boolean()),
   /** Turni di claude avviati: con il passo identifica un turno anche dopo un riavvio. */
   turns: Type.Optional(Type.Integer({ minimum: 0 })),
   lastFailure: Type.Optional(Type.String()),

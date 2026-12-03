@@ -21,6 +21,7 @@ export interface NodeHostOptions {
   agent?: AgentDriver;
   /** Interazione con l'utente: fornita da chi usa il runner (server via WebSocket). */
   ask: Host['ask'];
+  followUp?: Host['followUp'];
   approve: Host['approve'];
   review: Host['review'];
   emit: (e: RunEvent) => void;
@@ -50,6 +51,7 @@ export function createNodeHost(opts: NodeHostOptions): Host {
   };
   return {
     ask: opts.ask,
+    ...(opts.followUp && { followUp: opts.followUp }),
     approve: opts.approve,
     review: opts.review,
     emit: opts.emit,

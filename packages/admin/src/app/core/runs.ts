@@ -100,9 +100,9 @@ export class Runs {
     return this.http.post(`/api/runs/${runId}/prompts/${promptId}`, answer);
   }
 
-  /** Chiude il task diretto e ne apre uno nuovo, vuoto, con le stesse caratteristiche. */
-  renew(runId: string): Observable<RunSummary> {
-    return this.add(this.http.post<RunSummary>(`/api/runs/${runId}/renew`, {}));
+  /** Nuova sessione nel task diretto in attesa: il task resta lo stesso. */
+  renew(runId: string): Observable<unknown> {
+    return this.http.post(`/api/runs/${runId}/renew`, {});
   }
 
   /** Riprende in Jeko la sessione aperta fuori; `closed` se non esisteva più (task chiuso). */
