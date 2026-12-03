@@ -27,6 +27,7 @@ import { storage } from '../core/storage';
 import { AgentChoiceSelect } from '../ui/agent-choice';
 import { Icon } from '../ui/icon';
 import { ModeBadge, TONES } from '../ui/mode-tone';
+import { WorkflowChoice, type WorkflowOption } from '../ui/workflow-choice';
 import { Segmented, type SegmentOption } from '../ui/segmented';
 import { AttachmentChips } from './attachment-chips';
 import { pastedPaths } from './attachment-list';
@@ -40,7 +41,15 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
  */
 @Component({
   selector: 'jk-task-composer',
-  imports: [Icon, Segmented, ModeBadge, AgentChoiceSelect, AttachmentChips, AttachmentPreview],
+  imports: [
+    Icon,
+    Segmented,
+    ModeBadge,
+    AgentChoiceSelect,
+    WorkflowChoice,
+    AttachmentChips,
+    AttachmentPreview,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col bg-surface px-6 py-3' },
   template: `
@@ -115,46 +124,15 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
           [attr.title]="followUp() ? i18n.t('composer.fromTask') : null"
         />
         <!-- Workflow del task: parte da quello predefinito del progetto, o la richiesta libera. -->
-        <label
-          class="inline-flex items-center gap-1 rounded-lg bg-subtle py-0.5 pr-1 pl-1.5"
-          [class.opacity-60]="followUp() || fork()"
-          [title]="
-            followUp() || fork()
-              ? i18n.t('composer.fromTask')
-              : i18n.t(isDirect() ? 'composer.direct.hint' : 'composer.plan.hint')
-          "
-        >
-          <span class="rounded-md p-1" [class]="tone().active">
-            <jk-icon [name]="isDirect() ? 'flash_on' : 'account_tree'" [size]="14" />
-          </span>
-          <select
-            class="max-w-40 truncate bg-transparent py-0.5 text-xs outline-none"
-            [attr.aria-label]="i18n.t('composer.workflow')"
-            [disabled]="!!followUp() || !!fork()"
-            (focus)="workflows.reload()"
-            (change)="workflow.set($any($event.target).value)"
-          >
-            @for (w of develop(); track w.name) {
-              <option [value]="w.name" [selected]="!isDirect() && w.name === workflow()">
-                {{
-                  w.name === projectWorkflow()
-                    ? i18n.t('composer.workflow.default', { name: w.name })
-                    : w.name
-                }}
-              </option>
-            }
-            @if (unlisted(); as u) {
-              <option [value]="u.value" [selected]="!isDirect()">{{ u.label }}</option>
-            }
-            <option [value]="DIRECT" [selected]="isDirect()">
-              {{
-                projectWorkflow() === DIRECT
-                  ? i18n.t('composer.workflow.default', { name: i18n.t('composer.direct') })
-                  : i18n.t('composer.direct')
-              }}
-            </option>
-          </select>
-        </label>
+        <jk-workflow-choice
+          [options]="workflowOptions()"
+          [preset]="projectWorkflow()"
+          [value]="followUp() || fork() ? DIRECT : workflow()"
+          (valueChange)="workflow.set($event)"
+          [disabled]="!!followUp() || !!fork()"
+          [title]="followUp() || fork() ? i18n.t('composer.fromTask') : ''"
+          (opened)="workflows.reload()"
+        />
         <!-- Vuoti, valgono quelli del progetto; continuando, quelli del task. -->
         <jk-agent-choice
           [up]="true"
@@ -267,18 +245,35 @@ export class TaskComposer {
     source: () => `${this.project()?.id ?? ''}|${this.projectWorkflow()}`,
     computation: () => this.projectWorkflow(),
   });
-  /** Scelta fuori dall'elenco: un workflow eliminato, o l'elenco non ancora arrivato. */
-  protected readonly unlisted = computed(() => {
+  /**
+   * Scelte del menu: i workflow di sviluppo, uno fuori elenco (eliminato, o l'elenco non ancora
+   * arrivato) e la richiesta libera.
+   */
+  protected readonly workflowOptions = computed((): WorkflowOption[] => {
+    const list: WorkflowOption[] = this.develop().map((w) => ({
+      value: w.name,
+      label: w.name,
+      ...(w.description && { description: w.description }),
+      direct: false,
+    }));
     const w = this.workflow();
-    if (w === DIRECT_WORKFLOW || this.develop().some((d) => d.name === w)) return null;
-    return {
-      value: w,
-      label: !w
-        ? this.i18n.t('tasks.workflow.default', { name: '…' })
-        : this.workflows.hasValue()
-          ? this.i18n.t('tasks.workflow.missing', { name: w })
-          : w,
-    };
+    if (w !== DIRECT_WORKFLOW && !list.some((o) => o.value === w))
+      list.push({
+        value: w,
+        label: !w
+          ? this.i18n.t('agent.default')
+          : this.workflows.hasValue()
+            ? this.i18n.t('tasks.workflow.missing', { name: w })
+            : w,
+        direct: false,
+      });
+    list.push({
+      value: DIRECT_WORKFLOW,
+      label: this.i18n.t('composer.direct'),
+      description: this.i18n.t('composer.direct.desc'),
+      direct: true,
+    });
+    return list;
   });
   /** Task diretto del progetto aperto in pagina, in attesa del messaggio seguente. */
   protected readonly followUp = computed(() => {

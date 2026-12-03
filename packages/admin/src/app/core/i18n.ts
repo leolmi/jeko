@@ -249,7 +249,8 @@ const it = {
     'Questo task è chiuso: scrivi qui per avviarne uno nuovo su {name} che riparte da questa conversazione.',
   'composer.closed.placeholder':
     'Questo task è chiuso: scrivi qui per avviarne uno nuovo su {name}.',
-  'composer.workflow.default': '{name} (predefinito)',
+  'composer.workflow.preset': 'predefinito',
+  'composer.direct.desc': 'Esegue la richiesta così com’è, senza piano, gate né controlli',
   'composer.plan': 'Segui workflow',
   'composer.plan.hint':
     'Task con workflow: claude prepara un piano e lo esegue con gate e controlli',
@@ -821,7 +822,8 @@ const en: Record<I18nKey, string> = {
   'composer.fork.placeholder':
     'This task is closed: write here to start a new one on {name} that picks up this conversation.',
   'composer.closed.placeholder': 'This task is closed: write here to start a new one on {name}.',
-  'composer.workflow.default': '{name} (default)',
+  'composer.workflow.preset': 'default',
+  'composer.direct.desc': 'Runs the request as is, with no plan, gates or checks',
   'composer.plan': 'Follow workflow',
   'composer.plan.hint': 'Workflow task: claude prepares a plan and runs it with gates and checks',
   'composer.direct': 'Free request',
