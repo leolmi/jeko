@@ -1,6 +1,12 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseWorkflow, type Issue, type Workflow, type WorkflowRecord } from '@jeko/shared';
+import {
+  DIRECT_WORKFLOW,
+  parseWorkflow,
+  type Issue,
+  type Workflow,
+  type WorkflowRecord,
+} from '@jeko/shared';
 import { now, readJson, writeAtomic, writeJson, type SettingsFile } from '../data/files.js';
 
 /** Workflow di serie già caricati una volta: se l'utente li elimina, non tornano. */
@@ -38,6 +44,12 @@ export class WorkflowStore {
     const parsed = parseWorkflow(yaml);
     if (!parsed.ok) return parsed;
     const wf = parsed.workflow;
+    // Il nome dei task diretti: un workflow salvato così si confonderebbe con loro.
+    if (wf.name === DIRECT_WORKFLOW)
+      return {
+        ok: false,
+        issues: [{ path: ['name'], message: `nome riservato ai task diretti '${wf.name}'` }],
+      };
     const version = Math.max(0, ...this.of(wf.name).map((e) => e.version)) + 1;
     const entry: WorkflowEntry = {
       name: wf.name,

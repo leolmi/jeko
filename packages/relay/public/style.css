@@ -533,8 +533,7 @@ pre {
   padding: 4px 10px 10px;
 }
 /* Come jk-segmented. */
-.seg,
-.switch {
+.seg {
   display: inline-flex;
   padding: 2px;
   background: var(--subtle);
@@ -554,23 +553,6 @@ pre {
 .seg button[aria-checked='true'] {
   color: var(--fg);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
-}
-.switch {
-  cursor: pointer;
-}
-.switch span {
-  display: flex;
-  padding: 6px;
-  color: var(--muted);
-  border-radius: 6px;
-  transition:
-    background-color 0.15s,
-    color 0.15s;
-}
-.switch span.on {
-  color: #fff;
-  background: var(--tone-active);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
 }
 /* Modello e impegno (come jk-agent-choice): il pulsante nella barra, il pannello sopra al testo. */
@@ -600,6 +582,16 @@ button.agent:not(:disabled)::after {
 button.agent:disabled {
   cursor: default;
   opacity: 0.6;
+}
+/* Workflow del task: l'icona nel colore della modalità, come nella web-app. */
+button.agent.wf {
+  align-items: center;
+  background: var(--subtle);
+}
+button.agent.wf svg {
+  width: 14px;
+  height: 14px;
+  color: var(--tone-active);
 }
 .agent-panel {
   display: grid;

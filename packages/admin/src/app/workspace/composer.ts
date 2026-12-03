@@ -7,12 +7,15 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
+import { httpResource } from '@angular/common/http';
 import { Router } from '@angular/router';
 import {
   ATTACHMENT_MAX_BYTES,
+  DIRECT_WORKFLOW,
   type AgentChoice,
   type Attachment,
   type RunMode,
+  type WorkflowRecord,
 } from '@jeko/shared';
 import { Attachments } from '../core/attachments';
 import { I18n } from '../core/i18n';
@@ -111,29 +114,47 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
           [disabled]="!!followUp()"
           [attr.title]="followUp() ? i18n.t('composer.fromTask') : null"
         />
-        <!-- Con o senza workflow: un pulsante, l'icona evidenziata è la modalità attiva. -->
-        <button
-          type="button"
-          class="inline-flex rounded-lg bg-subtle p-0.5"
-          [class.invisible]="followUp() || fork()"
-          [attr.aria-label]="i18n.t('composer.switch')"
-          [attr.aria-pressed]="direct()"
-          [title]="i18n.t(direct() ? 'composer.direct.hint' : 'composer.plan.hint')"
-          (click)="direct.set(!direct())"
+        <!-- Workflow del task: parte da quello predefinito del progetto, o la richiesta libera. -->
+        <label
+          class="inline-flex items-center gap-1 rounded-lg bg-subtle py-0.5 pr-1 pl-1.5"
+          [class.opacity-60]="followUp() || fork()"
+          [title]="
+            followUp() || fork()
+              ? i18n.t('composer.fromTask')
+              : i18n.t(isDirect() ? 'composer.direct.hint' : 'composer.plan.hint')
+          "
         >
-          <span
-            class="rounded-md p-1.5 transition-colors"
-            [class]="!direct() ? TONES.plan.active : 'text-muted'"
-          >
-            <jk-icon name="account_tree" [size]="16" />
+          <span class="rounded-md p-1" [class]="tone().active">
+            <jk-icon [name]="isDirect() ? 'flash_on' : 'account_tree'" [size]="14" />
           </span>
-          <span
-            class="rounded-md p-1.5 transition-colors"
-            [class]="direct() ? TONES.direct.active : 'text-muted'"
+          <select
+            class="max-w-40 truncate bg-transparent py-0.5 text-xs outline-none"
+            [attr.aria-label]="i18n.t('composer.workflow')"
+            [disabled]="!!followUp() || !!fork()"
+            (focus)="workflows.reload()"
+            (change)="workflow.set($any($event.target).value)"
           >
-            <jk-icon name="flash_on" [size]="16" />
-          </span>
-        </button>
+            @for (w of develop(); track w.name) {
+              <option [value]="w.name" [selected]="!isDirect() && w.name === workflow()">
+                {{
+                  w.name === projectWorkflow()
+                    ? i18n.t('composer.workflow.default', { name: w.name })
+                    : w.name
+                }}
+              </option>
+            }
+            @if (unlisted(); as u) {
+              <option [value]="u.value" [selected]="!isDirect()">{{ u.label }}</option>
+            }
+            <option [value]="DIRECT" [selected]="isDirect()">
+              {{
+                projectWorkflow() === DIRECT
+                  ? i18n.t('composer.workflow.default', { name: i18n.t('composer.direct') })
+                  : i18n.t('composer.direct')
+              }}
+            </option>
+          </select>
+        </label>
         <!-- Vuoti, valgono quelli del progetto; continuando, quelli del task. -->
         <jk-agent-choice
           [up]="true"
@@ -228,8 +249,37 @@ export class TaskComposer {
   protected readonly defaultModel = computed(() =>
     this.projects.defaultModel(this.project()?.path),
   );
-  /** Task diretto, senza workflow di sviluppo: resta com'è, come la modalità. */
-  protected readonly direct = signal(storage.get('direct') === '1');
+  protected readonly DIRECT = DIRECT_WORKFLOW;
+  /** Workflow di sviluppo da scegliere: si rileggono aprendo l'elenco, se sono cambiati. */
+  protected readonly workflows = httpResource<WorkflowRecord[]>(() => '/api/workflows');
+  protected readonly develop = computed(() =>
+    (this.workflows.hasValue() ? this.workflows.value() : []).filter((w) => w.kind === 'develop'),
+  );
+  /** Predefinito del progetto ('' finché non si sa qual è il predefinito di sviluppo). */
+  protected readonly projectWorkflow = computed(
+    () => this.project()?.workflow ?? this.develop()[0]?.name ?? '',
+  );
+  /**
+   * Workflow del nuovo task, o il task diretto: a ogni cambio di progetto (o del suo
+   * predefinito) torna al predefinito.
+   */
+  protected readonly workflow = linkedSignal<string, string>({
+    source: () => `${this.project()?.id ?? ''}|${this.projectWorkflow()}`,
+    computation: () => this.projectWorkflow(),
+  });
+  /** Scelta fuori dall'elenco: un workflow eliminato, o l'elenco non ancora arrivato. */
+  protected readonly unlisted = computed(() => {
+    const w = this.workflow();
+    if (w === DIRECT_WORKFLOW || this.develop().some((d) => d.name === w)) return null;
+    return {
+      value: w,
+      label: !w
+        ? this.i18n.t('tasks.workflow.default', { name: '…' })
+        : this.workflows.hasValue()
+          ? this.i18n.t('tasks.workflow.missing', { name: w })
+          : w,
+    };
+  });
   /** Task diretto del progetto aperto in pagina, in attesa del messaggio seguente. */
   protected readonly followUp = computed(() => {
     const f = this.runs.followUp();
@@ -250,8 +300,9 @@ export class TaskComposer {
   /** Il task chiuso è diretto: il nuovo, diretto anche lui, riparte dalla sua conversazione. */
   protected readonly fork = computed(() => (this.closed()?.fork ? this.closed() : null));
   /** Modalità mostrata in alto: continuando, è quella del task (sempre diretto). */
-  protected readonly isDirect = computed(() => !!this.followUp() || !!this.fork() || this.direct());
-  protected readonly TONES = TONES;
+  protected readonly isDirect = computed(
+    () => !!this.followUp() || !!this.fork() || this.workflow() === DIRECT_WORKFLOW,
+  );
   protected readonly tone = computed(() => (this.isDirect() ? TONES.direct : TONES.plan));
   protected readonly sending = signal(false);
   protected readonly error = signal(false);
@@ -273,7 +324,6 @@ export class TaskComposer {
 
   constructor() {
     effect(() => storage.set('mode', this.mode()));
-    effect(() => storage.set('direct', this.direct() ? '1' : '0'));
   }
 
   protected setDraft(text: string): void {
@@ -425,12 +475,13 @@ export class TaskComposer {
       return;
     }
     const from = this.fork()?.id;
+    const workflow = this.workflow();
     this.runs
       .start({
         request,
         mode: this.mode(),
         cwd: p.path,
-        ...((this.direct() || from) && { direct: true }),
+        ...(workflow === DIRECT_WORKFLOW || from ? { direct: true } : workflow ? { workflow } : {}),
         ...(from && { from }),
         ...(files.length && { attachments: files }),
         ...(Object.keys(this.agent()).length && { agent: this.agent() }),

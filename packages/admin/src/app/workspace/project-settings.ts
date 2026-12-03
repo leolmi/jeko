@@ -10,7 +10,12 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import type { AgentChoice, WorkflowCheck, WorkflowRecord } from '@jeko/shared';
+import {
+  DIRECT_WORKFLOW,
+  type AgentChoice,
+  type WorkflowCheck,
+  type WorkflowRecord,
+} from '@jeko/shared';
 import { I18n } from '../core/i18n';
 import { Projects } from '../core/projects';
 import { AgentChoiceSelect } from '../ui/agent-choice';
@@ -21,8 +26,9 @@ import { ProjectContext } from './project-context';
 import { ProjectPrompts } from './project-prompts';
 
 /**
- * Opzioni del progetto: il workflow di sviluppo che i suoi task seguono, fissato qui
- * e non a ogni task. Vale sempre l'ultima versione del workflow scelto.
+ * Opzioni del progetto: il workflow con cui si aprono i suoi task (anche la richiesta
+ * libera); nella chat se ne sceglie un altro per il singolo task. Vale sempre l'ultima
+ * versione del workflow scelto.
  */
 @Component({
   selector: 'jk-project-settings',
@@ -65,7 +71,8 @@ import { ProjectPrompts } from './project-prompts';
               @for (w of develop(); track w.name) {
                 <option [value]="w.name">{{ w.name }} · v{{ w.version }}</option>
               }
-              @if (p.workflow && !known(p.workflow)) {
+              <option [value]="DIRECT">{{ i18n.t('composer.direct') }}</option>
+              @if (p.workflow && p.workflow !== DIRECT && !known(p.workflow)) {
                 <option [value]="p.workflow">
                   {{ i18n.t('tasks.workflow.missing', { name: p.workflow }) }}
                 </option>
@@ -145,6 +152,7 @@ import { ProjectPrompts } from './project-prompts';
 export class ProjectSettings {
   protected readonly i18n = inject(I18n);
   protected readonly projects = inject(Projects);
+  protected readonly DIRECT = DIRECT_WORKFLOW;
   /** Dalla rotta `progetti/:id`. */
   readonly id = input.required<string>();
 

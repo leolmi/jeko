@@ -204,7 +204,24 @@ describe('server', () => {
     expect((await patch('b-dev')).json()).toMatchObject({ workflow: 'b-dev' });
     expect((await start('c:/dev/p')).workflow).toBe('b-dev');
     expect((await start('C:\\altro')).workflow).toBe('a-dev');
+    // Il predefinito può essere il task diretto; un altro workflow si sceglie per il singolo task.
+    expect((await patch('diretto')).json()).toMatchObject({ workflow: 'diretto' });
+    expect((await start('c:/dev/p')).workflow).toBe('diretto');
+    const chosen = await app.inject({
+      method: 'POST',
+      url: '/api/runs',
+      payload: { request: 'x', mode: 'headless', cwd: 'c:/dev/p', workflow: 'b-dev' },
+    });
+    expect(chosen.json()).toMatchObject({ workflow: 'b-dev' });
     expect((await patch(null)).json()).toMatchObject({ workflow: null });
+    const named = await app.inject({
+      method: 'POST',
+      url: '/api/runs',
+      payload: { request: 'x', mode: 'headless', cwd: 'c:/dev/p', workflow: 'diretto' },
+    });
+    expect(named.json()).toMatchObject({ workflow: 'diretto', version: 1 });
+    // Il nome dei task diretti è riservato.
+    expect((await save('diretto')).statusCode).toBe(422);
 
     // Task diretto: niente workflow di sviluppo, nemmeno quello del progetto.
     const direct = await app.inject({

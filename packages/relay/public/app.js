@@ -194,20 +194,23 @@ const state = {
   host: false,
   confirmed: null,
   projects: [],
+  /** Workflow di sviluppo, per nome: il primo è il predefinito. */
+  workflows: [],
   runs: [],
   at: null,
   view: { name: 'home' },
   detail: null,
   /**
-   * Scelte della chat in fondo al progetto: controllo, con/senza workflow, modello e impegno
-   * (`agent`, vuoto = quelli del progetto; si riparte da vuoto cambiando progetto) e pannello aperto.
+   * Scelte della chat in fondo al progetto: controllo, workflow (`workflow`, null = il predefinito
+   * del progetto), modello e impegno (`agent`, vuoto = quelli del progetto; workflow e agent
+   * ripartono da vuoti cambiando progetto) e pannello aperto (`picking`: 'agent', 'workflow' o null).
    */
   composer: {
     mode: 'checkpoint',
-    direct: false,
+    workflow: null,
     agent: {},
     agentOf: null,
-    picking: false,
+    picking: null,
     /** Nota da cui viene il testo: quando il task parte le si lega. */
     note: null,
   },
@@ -324,6 +327,7 @@ async function onFrame(data) {
     state.confirmed = body.confirmed;
     if (body.confirmed) {
       state.projects = body.projects;
+      state.workflows = body.workflows ?? [];
       state.runs = body.runs;
       state.at = body.at;
       if (state.notes === null && state.host) void loadNotes();
@@ -572,6 +576,9 @@ const followUpOf = (task) =>
       null)
     : null;
 
+/** Workflow predefinito del progetto: il suo, o il primo di sviluppo ('' = non si sa). */
+const presetOf = (project) => project.workflow ?? state.workflows?.[0] ?? '';
+
 /**
  * Chat in fondo, come nella web-app: un nuovo task sul progetto. Sul task aperto in pagina: se è
  * diretto e aspetta il seguito lo continua; se è chiuso ne avvia uno nuovo, che riparte dalla sua
@@ -582,7 +589,17 @@ function composer(project, task = null) {
   const closed = !!task && !ACTIVE.includes(task.status);
   const fork = closed && task.workflow === DIRECT_WORKFLOW && !!task.session;
   const busy = runsOf(project).some((r) => ACTIVE.includes(r.status));
-  const direct = !!follow || fork || state.composer.direct;
+  if (state.composer.agentOf !== project.id)
+    Object.assign(state.composer, {
+      agent: {},
+      workflow: null,
+      agentOf: project.id,
+      picking: null,
+    });
+  // Workflow del task: quello scelto, se no il predefinito del progetto (anche il diretto).
+  const preset = presetOf(project);
+  const chosenWf = state.composer.workflow ?? preset;
+  const direct = !!follow || fork || chosenWf === DIRECT_WORKFLOW;
   const mode = follow ? task.mode : state.composer.mode;
   const tone = direct ? 'direct' : 'plan';
   const name = esc(project.name);
@@ -600,8 +617,6 @@ function composer(project, task = null) {
     follow || (fork && !busy) ? 'composer.continue' : busy ? 'composer.enqueue' : 'composer.send',
   );
   const fromTask = esc(t('composer.fromTask'));
-  if (state.composer.agentOf !== project.id)
-    Object.assign(state.composer, { agent: {}, agentOf: project.id, picking: false });
   // Continuando valgono modello e impegno del task; altrimenti la scelta, poi il progetto.
   const chosen = follow ? {} : state.composer.agent;
   const inherited = follow ? {} : (project.agent ?? {});
@@ -617,9 +632,21 @@ function composer(project, task = null) {
   const fromProject = (v) => t('agent.fromProject', { v });
   const option = (field, value, label, note = '') =>
     `<button type="button" role="radio" aria-checked="${(chosen[field] ?? '') === value}" data-agent-${field}="${esc(value)}">${esc(label)}${note ? ` <small>${esc(note)}</small>` : ''}</button>`;
+  const wfLabel = (w) => (w === DIRECT_WORKFLOW ? t('composer.direct') : w || t('agent.default'));
+  const wfOption = (w) =>
+    `<button type="button" role="radio" aria-checked="${w === chosenWf}" data-wf="${esc(w)}">${esc(wfLabel(w))}${w === preset ? ` <small>${esc(t('composer.workflow.default'))}</small>` : ''}</button>`;
+  const wfNames = state.workflows ?? [];
+  const lockWf = !!follow || fork;
   const picker =
-    state.composer.picking && !follow
+    state.composer.picking === 'workflow' && !lockWf
       ? `<div class="agent-panel">
+          <div class="muted">${t('composer.workflow')}</div>
+          <div class="chips" role="radiogroup" aria-label="${t('composer.workflow')}">
+            ${[...wfNames, ...(wfNames.includes(chosenWf) || chosenWf === DIRECT_WORKFLOW || !chosenWf ? [] : [chosenWf]), DIRECT_WORKFLOW].map(wfOption).join('')}
+          </div>
+        </div>`
+      : state.composer.picking === 'agent' && !follow
+        ? `<div class="agent-panel">
           <div class="muted">${t('agent.model')}</div>
           <div class="chips" role="radiogroup" aria-label="${t('agent.model')}">
             ${option('model', '', t('agent.default'), inherited.model ? fromProject(labelOf(inherited.model)) : project.defaultModel ? modelLabel(project.defaultModel) : '')}
@@ -631,7 +658,7 @@ function composer(project, task = null) {
             ${EFFORTS.map((e) => option('effort', e, effortLabel(e))).join('')}
           </div>
         </div>`
-      : '';
+        : '';
   const note = !task && state.composer.note?.projectId === project.id ? state.composer.note : null;
   return `
     <div class="composer ${tone}">
@@ -649,11 +676,11 @@ function composer(project, task = null) {
               `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}"${follow ? ' disabled' : ''}>${modeLabel(k)}</button>`,
           ).join('')}
         </div>
-        <button type="button" class="switch${follow || fork ? ' invisible' : ''}" data-act="switch" aria-label="${t('composer.switch')}" aria-pressed="${direct}"
-          title="${esc(t(direct ? 'composer.direct.hint' : 'composer.plan.hint'))}">
-          <span class="${direct ? '' : 'on'}">${icon('plan')}</span><span class="${direct ? 'on' : ''}">${icon('direct')}</span>
+        <button type="button" class="agent wf" data-act="workflow" aria-label="${t('composer.workflow')}" aria-expanded="${state.composer.picking === 'workflow' && !lockWf}"
+          ${lockWf ? `disabled title="${fromTask}"` : `title="${esc(t(direct ? 'composer.direct.hint' : 'composer.plan.hint'))}"`}>
+          ${icon(tone)}<b>${esc(wfLabel(lockWf ? DIRECT_WORKFLOW : chosenWf))}</b>
         </button>
-        <button type="button" class="agent" data-act="agent" aria-label="${t('agent.title')}" aria-expanded="${state.composer.picking && !follow}"
+        <button type="button" class="agent" data-act="agent" aria-label="${t('agent.title')}" aria-expanded="${state.composer.picking === 'agent' && !follow}"
           ${follow ? `disabled title="${fromTask}"` : `title="${t('agent.title')}"`}>
           <b>${esc(shownModel)}</b>${effort ? ` <span>${esc(effortLabel(effort))}</span>` : ''}
         </button>
@@ -885,12 +912,13 @@ function onClick(e) {
     state.composer.mode = d.mode;
     return render();
   }
-  if (d.act === 'switch') {
-    state.composer.direct = !state.composer.direct;
+  if (d.act === 'workflow' || d.act === 'agent') {
+    state.composer.picking = state.composer.picking === d.act ? null : d.act;
     return render();
   }
-  if (d.act === 'agent') {
-    state.composer.picking = !state.composer.picking;
+  if (d.wf !== undefined) {
+    state.composer.workflow = d.wf;
+    state.composer.picking = null;
     return render();
   }
   for (const field of ['model', 'effort']) {
@@ -994,16 +1022,17 @@ function onClick(e) {
         task && !ACTIVE.includes(task.status) && task.workflow === DIRECT_WORKFLOW && task.session
           ? task.id
           : null;
+      const workflow = state.composer.workflow ?? presetOf(p);
       const run = await api('POST', '/api/runs', {
         request,
         mode: state.composer.mode,
         cwd: p.path,
-        ...((state.composer.direct || from) && { direct: true }),
+        ...(workflow === DIRECT_WORKFLOW || from ? { direct: true } : workflow ? { workflow } : {}),
         ...(from && { from }),
         ...(Object.keys(state.composer.agent).length && { agent: state.composer.agent }),
       });
       $('req').value = '';
-      state.composer.picking = false;
+      state.composer.picking = null;
       state.runs = [run, ...state.runs];
       const note = state.composer.note;
       if (!task && note?.projectId === p.id) {

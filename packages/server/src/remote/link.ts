@@ -6,6 +6,7 @@ import {
   type Project,
   type RemoteStatus,
   type RunSummary,
+  type WorkflowRecord,
 } from '@jeko/shared';
 import { importKey, open, seal } from './seal.js';
 import type { RemoteStore } from './store.js';
@@ -339,9 +340,10 @@ export class RemoteLink {
     if (this._status !== 'online') return;
     const devices = this.opts.store.devices().filter((dev) => !only || only.includes(dev.id));
     if (devices.length === 0) return;
-    const [projects, runs, lang] = await Promise.all([
+    const [projects, runs, workflows, lang] = await Promise.all([
       this.get<Project[]>('/api/projects'),
       this.get<RunSummary[]>('/api/runs'),
+      this.get<WorkflowRecord[]>('/api/workflows'),
       this.lang(),
     ]);
     const state = {
@@ -349,15 +351,18 @@ export class RemoteLink {
       confirmed: true,
       at: new Date().toISOString(),
       lang,
-      projects: (projects ?? []).map(({ id, name, path, favorite, agent }) => ({
+      projects: (projects ?? []).map(({ id, name, path, favorite, agent, workflow }) => ({
         id,
         name,
         path,
         favorite,
         agent,
+        workflow,
         defaultModel: this.opts.defaultModel?.(path) ?? null,
       })),
       runs: stateRuns(runs ?? []).map((r) => this.withAgent(r)),
+      // Workflow di sviluppo da scegliere nella chat: il primo è il predefinito.
+      workflows: (workflows ?? []).filter((w) => w.kind === 'develop').map((w) => w.name),
     };
     for (const dev of devices) {
       if (dev.confirmed) await this.sendTo(dev.id, state, true);

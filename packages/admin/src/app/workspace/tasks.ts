@@ -1,7 +1,7 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { Note, RunSummary, WorkflowRecord } from '@jeko/shared';
+import { DIRECT_WORKFLOW, type Note, type RunSummary, type WorkflowRecord } from '@jeko/shared';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { isOpen, Projects } from '../core/projects';
@@ -31,8 +31,13 @@ import { Status } from '../ui/status';
               [title]="i18n.t('tasks.workflow.hint')"
               [routerLink]="['/progetti', p.id]"
             >
-              <jk-icon name="account_tree" [size]="14" />
-              <span class="font-mono">{{ p.workflow ?? develop()[0]?.name ?? '—' }}</span>
+              @if (p.workflow === DIRECT) {
+                <jk-icon name="flash_on" [size]="14" />
+                <span>{{ i18n.t('composer.direct') }}</span>
+              } @else {
+                <jk-icon name="account_tree" [size]="14" />
+                <span class="font-mono">{{ p.workflow ?? develop()[0]?.name ?? '—' }}</span>
+              }
             </a>
             @if (projectNotes().length) {
               <jk-menu
@@ -182,6 +187,7 @@ import { Status } from '../ui/status';
 export class Tasks {
   protected readonly i18n = inject(I18n);
   protected readonly projects = inject(Projects);
+  protected readonly DIRECT = DIRECT_WORKFLOW;
   protected readonly showClosed = signal(false);
   protected readonly tasks = computed(() => {
     const p = this.projects.active();

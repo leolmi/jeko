@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import {
   ContextInventorySchema,
   CreateProjectSchema,
+  DIRECT_WORKFLOW,
   Id,
   IssueSchema,
   OpenProjectSchema,
@@ -67,7 +68,8 @@ export const projectRoutes: FastifyPluginAsyncTypebox<{
     },
     async (req, reply) => {
       const { workflow } = req.body;
-      if (workflow !== undefined && workflow !== null) {
+      // Il predefinito può essere anche il task diretto.
+      if (workflow !== undefined && workflow !== null && workflow !== DIRECT_WORKFLOW) {
         const def = await workflows.definition(workflow);
         if (def?.workflow.kind !== 'develop')
           return reply.code(422).send({ message: `'${workflow}' non è un workflow di sviluppo` });

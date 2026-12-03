@@ -70,9 +70,15 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
       const rest = { ...body, agent: { ...project?.agent, ...choice } };
       // Si continua solo da un task diretto chiuso della stessa cartella, con un task diretto.
       const source = from ? await runs.forkSource(from) : null;
-      if (from && (!direct || !source || folderKey(source.cwd) !== folderKey(req.body.cwd)))
+      // Senza workflow: quello del progetto della cartella, o il predefinito di sviluppo.
+      // Il task diretto si chiede col suo nome o con `direct`, e può essere il predefinito.
+      const workflow = direct
+        ? DIRECT_WORKFLOW
+        : (req.body.workflow ?? project?.workflow ?? (await workflows.defaultOf('develop')));
+      const isDirect = workflow === DIRECT_WORKFLOW;
+      if (from && (!isDirect || !source || folderKey(source.cwd) !== folderKey(req.body.cwd)))
         return reply.code(400).send({ message: 'Task di origine non valido' });
-      if (direct) {
+      if (isDirect) {
         const definition = directWorkflow();
         const run = await runs.create({
           ...rest,
@@ -85,9 +91,6 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
         await hub.start();
         return reply.code(201).send((await runs.get(run.id))!);
       }
-      // Senza workflow: quello del progetto della cartella, o il predefinito di sviluppo.
-      const workflow =
-        req.body.workflow ?? project?.workflow ?? (await workflows.defaultOf('develop'));
       const def = workflow ? await workflows.definition(workflow, version) : null;
       if (!workflow || def?.workflow.kind !== 'develop')
         return reply.code(404).send({ message: `Workflow '${workflow ?? ''}' non trovato` });

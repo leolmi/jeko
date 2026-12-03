@@ -139,12 +139,12 @@ const it = {
   'tasks.back': 'Task del progetto',
   'tasks.none': 'Scegli o aggiungi un progetto a sinistra.',
   'tasks.noPath': 'Questo progetto non ha una cartella: aggiungilo di nuovo.',
-  'tasks.workflow.hint': 'Workflow che guida i task del progetto',
+  'tasks.workflow.hint': 'Workflow predefinito dei task del progetto',
   'project.settings': 'Opzioni del progetto',
   'project.settings.title': 'Opzioni di {name}',
-  'project.workflow': 'Workflow di sviluppo',
+  'project.workflow': 'Workflow predefinito',
   'project.workflow.hint':
-    'Il percorso che il progetto segue per ogni fix o implementazione. Vale sempre l’ultima versione del workflow scelto.',
+    'Il percorso con cui si aprono i task del progetto: nella chat se ne può scegliere un altro, o la richiesta libera. Vale sempre l’ultima versione del workflow scelto.',
   'project.workflow.open':
     'Vale dai prossimi task: i {n} già aperti continuano col workflow con cui sono partiti.',
   'agent.title': 'Modello e impegno',
@@ -249,7 +249,7 @@ const it = {
     'Questo task è chiuso: scrivi qui per avviarne uno nuovo su {name} che riparte da questa conversazione.',
   'composer.closed.placeholder':
     'Questo task è chiuso: scrivi qui per avviarne uno nuovo su {name}.',
-  'composer.switch': 'Con o senza workflow',
+  'composer.workflow.default': '{name} (predefinito)',
   'composer.plan': 'Segui workflow',
   'composer.plan.hint':
     'Task con workflow: claude prepara un piano e lo esegue con gate e controlli',
@@ -715,12 +715,12 @@ const en: Record<I18nKey, string> = {
   'tasks.back': 'Project tasks',
   'tasks.none': 'Pick or add a project on the left.',
   'tasks.noPath': 'This project has no folder: add it again.',
-  'tasks.workflow.hint': 'Workflow that drives the project tasks',
+  'tasks.workflow.hint': 'Default workflow of the project tasks',
   'project.settings': 'Project options',
   'project.settings.title': '{name} options',
-  'project.workflow': 'Development workflow',
+  'project.workflow': 'Default workflow',
   'project.workflow.hint':
-    'The path the project follows for every fix or feature. The latest version of the chosen workflow always applies.',
+    'The path the project’s tasks start with: in the chat you can pick another one, or a free request. The latest version of the chosen workflow always applies.',
   'project.workflow.open':
     'Applies from the next tasks: the {n} already open keep the workflow they started with.',
   'agent.title': 'Model and effort',
@@ -821,7 +821,7 @@ const en: Record<I18nKey, string> = {
   'composer.fork.placeholder':
     'This task is closed: write here to start a new one on {name} that picks up this conversation.',
   'composer.closed.placeholder': 'This task is closed: write here to start a new one on {name}.',
-  'composer.switch': 'With or without workflow',
+  'composer.workflow.default': '{name} (default)',
   'composer.plan': 'Follow workflow',
   'composer.plan.hint': 'Workflow task: claude prepares a plan and runs it with gates and checks',
   'composer.direct': 'Free request',
