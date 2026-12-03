@@ -51,6 +51,8 @@ export interface ClientOptions {
   configureAgents?: ((agents: AgentsSettings) => boolean) | undefined;
   /** Risposte di claude alle richieste di assistenza; senza, ricevono un errore. */
   assist?: Assistant | undefined;
+  /** Legge ora i limiti d'uso (null se l'agente non li ha dati); senza, le richieste ricevono un errore. */
+  readLimits?: (() => Promise<UsageLimits | null>) | undefined;
   /** Dialogo di scelta cartella del PC; senza, le richieste ricevono un errore. */
   pickFolder?: FolderPicker | undefined;
   /** Terminali e IDE del PC con cui aprire una cartella; senza, nessuno. */
@@ -278,6 +280,8 @@ export class RunnerClient {
         return this.projectPrompts(msg);
       case 'assist.request':
         return void this.assist(msg);
+      case 'limits.request':
+        return void this.readLimits(msg.requestId);
       case 'run.ack': {
         this.journals.get(msg.runId).ack(msg.seq);
         if (!this.sessions.has(msg.runId)) this.journals.dropIfSettled(msg.runId);
@@ -297,6 +301,24 @@ export class RunnerClient {
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       this.log.warn(`assistenza: ${reason}`);
+      reply(null, reason);
+    }
+  }
+
+  // ---------- limiti d'uso ----------
+
+  /** Il server salva e diffonde i limiti ricevuti; qui restano gli ultimi, per la riconnessione. */
+  private async readLimits(requestId: string): Promise<void> {
+    const reply = (limits: UsageLimits | null, error?: string) =>
+      this.raw({ type: 'limits.result', requestId, limits, ...(error && { error }) });
+    if (!this.opts.readLimits) return reply(null, 'Lettura dei limiti non disponibile');
+    try {
+      const l = await this.opts.readLimits();
+      if (l) this.limits = l;
+      reply(l);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      this.log.warn(`limiti d'uso: ${reason}`);
       reply(null, reason);
     }
   }

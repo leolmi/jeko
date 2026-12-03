@@ -58,6 +58,11 @@ export async function startRunner(opts: {
     pickFolder: platform.folderPicker,
     openers: platform.openers,
     assist: (prompt) => agent.assist(prompt),
+    readLimits: async () => {
+      if (!agent.readLimits) throw new Error(`${agent.label} non riporta i limiti d’uso`);
+      const l = await agent.readLimits();
+      return l && { agent: agent.id, ...l, at: new Date().toISOString() };
+    },
     probeContext: (cwd) =>
       agent.probe
         ? agent.probe(cwd)

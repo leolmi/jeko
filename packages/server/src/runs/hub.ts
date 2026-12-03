@@ -19,6 +19,7 @@ import {
   type RunRowStatus,
   type ServerToRunner,
   type TaskProcess,
+  type UsageLimits,
 } from '@jeko/shared';
 import type { ProjectStore } from '../projects/store.js';
 import type { ClaudeModelStore } from '../settings/claude-models.js';
@@ -48,6 +49,8 @@ const ASSIST_TIMEOUT_MS = 5 * 60_000;
 const CONTEXT_TIMEOUT_MS = 90_000;
 /** Controllo dei processi: su Windows serve un PowerShell per processo. */
 const PROCESSES_TIMEOUT_MS = 60_000;
+/** Lettura dei limiti d'uso: un turno minimo dell'agente. */
+const LIMITS_TIMEOUT_MS = 90_000;
 
 export type AnswerOutcome = 'ok' | 'not-found' | 'already-answered' | 'wrong-kind';
 
@@ -167,6 +170,22 @@ export class RunnerHub {
   /** Chiede a claude, tramite il runner, una risposta testuale a un prompt. */
   assist(prompt: string, timeoutMs = ASSIST_TIMEOUT_MS) {
     return this.request(timeoutMs, (requestId) => ({ type: 'assist.request', requestId, prompt }));
+  }
+
+  /**
+   * Limiti d'uso letti ora dal runner (un turno minimo dell'agente), salvati e mandati alle
+   * pagine; null se l'agente non li ha riportati.
+   */
+  async refreshLimits(timeoutMs = LIMITS_TIMEOUT_MS): Promise<UsageLimits | null> {
+    const limits = await this.request<UsageLimits | null>(timeoutMs, (requestId) => ({
+      type: 'limits.request',
+      requestId,
+    }));
+    if (limits) {
+      this.limits.set(limits);
+      this.broadcast({ type: 'limits', limits });
+    }
+    return limits;
   }
 
   /** Prompt del progetto nella cartella: elenco, o salvataggio/eliminazione e poi l'elenco. */
@@ -309,6 +328,8 @@ export class RunnerHub {
         return;
       case 'folder.picked':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.path);
+      case 'limits.result':
+        return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.limits);
       case 'assist.result':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.text);
       case 'targets.result':

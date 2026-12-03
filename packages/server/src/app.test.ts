@@ -157,6 +157,12 @@ describe('server', () => {
     expect((await app.inject('/api/setup')).json()).toMatchObject({ completed: false });
   });
 
+  it('senza runner non aggiorna i limiti d’uso', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/limits/refresh' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ message: 'Runner non collegato' });
+  });
+
   it('i task di un progetto seguono il suo workflow', async () => {
     const save = (name: string, kind = 'develop') =>
       app.inject({

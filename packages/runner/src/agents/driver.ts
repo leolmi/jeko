@@ -119,6 +119,8 @@ export interface AgentDriver {
   /** Collegamento ai permessi di Jeko; assente se l'agente non sa fermare le azioni. */
   permissions?(opts: { endpoint: ApprovalEndpoint; scriptsDir: string }): PermissionBridge;
   assist: Assistant;
+  /** Legge ora i limiti d'uso con un turno minimo, se l'agente li dà. */
+  readLimits?(): Promise<LimitsReading | null>;
   probe?: ContextProbe;
   /** Verifiche dell'agente (installato, accesso…), per la diagnostica. */
   checks(env: NodeJS.ProcessEnv): Promise<Check[]>;

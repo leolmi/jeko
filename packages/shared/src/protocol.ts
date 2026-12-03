@@ -209,6 +209,13 @@ export const RunnerToServerSchema = Type.Union([
   }),
   /** Limiti d'uso dell'abbonamento, letti dall'uscita di un turno dell'agente. */
   Type.Object({ type: Type.Literal('limits'), limits: UsageLimitsSchema }),
+  /** Limiti d'uso letti su richiesta (`limits.request`), o l'errore. */
+  Type.Object({
+    type: Type.Literal('limits.result'),
+    requestId: Type.String({ minLength: 1 }),
+    limits: Type.Union([UsageLimitsSchema, Type.Null()]),
+    error: Type.Optional(Type.String()),
+  }),
 ]);
 export type RunnerToServer = Static<typeof RunnerToServerSchema>;
 
@@ -259,6 +266,8 @@ export const ServerToRunnerSchema = Type.Union([
     requestId: Type.String({ minLength: 1 }),
     prompt: Type.String({ minLength: 1 }),
   }),
+  /** Leggi ora i limiti d'uso dell'abbonamento (un turno minimo dell'agente) e rimandali. */
+  Type.Object({ type: Type.Literal('limits.request'), requestId: Type.String({ minLength: 1 }) }),
   /** Apri sul PC il dialogo di scelta di una cartella e rimanda quella scelta. */
   Type.Object({
     type: Type.Literal('folder.pick'),

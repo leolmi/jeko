@@ -15,6 +15,7 @@ import {
   settingsWithPlugins,
 } from './cli.js';
 import { claudeContextProbe } from './context-probe.js';
+import { claudeLimitsProbe } from './limits-probe.js';
 
 const TIMEOUT = 15_000;
 
@@ -101,6 +102,7 @@ export function claudeDriver(command: string[] = claudeCommand()): AgentDriver {
     toolCall: claudeToolCall,
     permissions: createPermissionBridge,
     assist: claudeAssistant(command),
+    readLimits: claudeLimitsProbe(command),
     probe: claudeContextProbe(command),
     checks: (env) => claudeChecks(command, env),
   };
