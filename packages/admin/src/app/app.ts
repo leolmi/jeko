@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { I18n, type I18nKey } from './core/i18n';
+import { Notes } from './core/notes';
 import { isOpen } from './core/projects';
 import { Realtime } from './core/realtime';
 import { Runs } from './core/runs';
@@ -90,6 +91,13 @@ const SPLASH_MS = 600;
                       ></span>
                     </span>
                   }
+                  <!-- Sulle note, quante sono ancora da fare. -->
+                  @if (l.section === 'note' && notes.todo().length; as n) {
+                    <span
+                      class="absolute top-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] leading-none font-semibold text-accent-fg tabular-nums"
+                      >{{ n > 99 ? '99+' : n }}</span
+                    >
+                  }
                 </a>
               }
               <!-- Le opzioni in fondo alla barra. -->
@@ -120,6 +128,7 @@ export class App {
   protected readonly rt = inject(Realtime);
   protected readonly setup = inject(Setup);
   private readonly runs = inject(Runs);
+  protected readonly notes = inject(Notes);
   private readonly minDelay = signal(true);
   protected readonly phase = computed(() => {
     const s = this.setup.status();
@@ -155,6 +164,8 @@ export class App {
   protected linkTitle(l: { section: string; label: I18nKey }): string {
     const a = l.section === 'projects' ? this.activity() : null;
     const name = this.i18n.t(l.label);
+    const todo = l.section === 'note' ? this.notes.todo().length : 0;
+    if (todo) return `${name} · ${todo}`;
     return a ? `${name} · ${this.i18n.t(`status.${a.status}`)}` : name;
   }
 
@@ -181,5 +192,6 @@ export class App {
   private async boot(): Promise<void> {
     while (!(await this.setup.load())) await new Promise((r) => setTimeout(r, 3000));
     if (!this.settings.value()) await this.settings.load().catch(() => undefined);
+    if (!this.notes.loaded()) this.notes.load();
   }
 }
