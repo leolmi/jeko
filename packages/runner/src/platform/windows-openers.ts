@@ -17,7 +17,7 @@ type Env = NodeJS.ProcessEnv;
 const first = (paths: string[], check = isFile) => paths.find(check);
 
 /** Cerca un file nelle cartelle del PATH. */
-function onPath(file: string, env: Env): string | undefined {
+export function onPath(file: string, env: Env): string | undefined {
   const dirs = (env['PATH'] ?? env['Path'] ?? '').split(delimiter).filter(Boolean);
   return first(
     dirs.map((d) => join(d, file)),

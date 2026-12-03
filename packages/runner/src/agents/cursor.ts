@@ -126,6 +126,7 @@ export function cursorDriver(command: string[] = cursorCommand()): AgentDriver {
     preparePrompt: withPlainNote,
     toolCall: cursorToolCall,
     assist: turnAssistant(() => driver),
+    external: { terminalLabel: 'Cursor nel terminale', resumeArgs: (id) => ['--resume', id] },
     checks: (env) =>
       cliChecks('cursor', command, env, {
         env: ['CURSOR_API_KEY'],

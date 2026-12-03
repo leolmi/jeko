@@ -129,6 +129,7 @@ export function codexDriver(command: string[] = codexCommand()): AgentDriver {
     preparePrompt: withPlainNote,
     toolCall: codexToolCall,
     assist: turnAssistant(() => driver),
+    external: { terminalLabel: 'Codex nel terminale', resumeArgs: (id) => ['resume', id] },
     checks: (env) =>
       cliChecks('codex', command, env, {
         env: ['OPENAI_API_KEY', 'CODEX_API_KEY'],

@@ -4,8 +4,11 @@ import {
   DIRECT_FOLLOW_UP,
   DIRECT_WORKFLOW,
   directWorkflow,
+  FINAL_STATUSES,
   folderKey,
   Id,
+  OpenProjectSchema,
+  OpenTargetSchema,
   RemoveRunsSchema,
   RunSummarySchema,
   StartRunSchema,
@@ -18,6 +21,9 @@ import type { RunStore } from '../runs/store.js';
 import type { WorkflowStore } from '../workflows/store.js';
 
 const RunParams = Type.Object({ id: Id });
+const Message = Type.Object({ message: Type.String() });
+/** Risposte di errore delle richieste che passano dal runner. */
+const errors = { 409: Message, 502: Message, 504: Message };
 
 export const runRoutes: FastifyPluginAsyncTypebox<{
   runs: RunStore;
@@ -99,6 +105,10 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
           return reply.code(409).send({ message: 'Richiesta già chiusa' });
         case 'wrong-kind':
           return reply.code(400).send({ message: 'Tipo di risposta non adatto alla richiesta' });
+        case 'external':
+          return reply
+            .code(409)
+            .send({ message: 'Sessione aperta fuori da Jeko: riprendila prima di continuare' });
       }
     },
   );
@@ -147,7 +157,6 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
   );
 
   // Processi lasciati attivi dal task (start_process): elenco e chiusura di quelli vivi.
-  const Message = Type.Object({ message: Type.String() });
   const processesRoute = {
     params: RunParams,
     response: {
@@ -179,6 +188,132 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
     const res = await processes(req.params.id, true);
     return res.ok ? res.list : reply.code(res.code).send({ message: res.message });
   });
+
+  // ---------- sessione aperta fuori da Jeko ----------
+
+  /** Errore di una richiesta al runner, in codice HTTP e messaggio. */
+  const runnerError = (e: unknown) => {
+    const r = e instanceof Error ? e.message : String(e);
+    if (r === 'offline') return { code: 409 as const, message: 'Runner non collegato' };
+    if (r === 'timeout') return { code: 504 as const, message: 'Nessuna risposta dal runner' };
+    return { code: 502 as const, message: r };
+  };
+
+  /**
+   * Sessione di un task diretto che si può aprire fuori da Jeko: in attesa del messaggio
+   * seguente (Jeko non la sta usando) o chiuso. Null se non lo è.
+   */
+  const externalSession = async (id: string) => {
+    const s = await runs.session(id);
+    if (!s?.direct || !s.sessionId || !s.agentId || !s.cwd) return null;
+    const detail = await runs.detail(id);
+    const followUp =
+      detail?.prompts.find((p) => p.status === 'pending' && p.prompt.stepId === DIRECT_FOLLOW_UP) ??
+      null;
+    if (!followUp && !FINAL_STATUSES.includes(s.status)) return null;
+    return { ...s, sessionId: s.sessionId, agentId: s.agentId, cwd: s.cwd, followUp };
+  };
+
+  /** La sessione è stata eliminata nell'agente: il task in attesa si chiude, non può più continuare. */
+  const closeMissing = async (id: string, followUp: { id: string } | null) => {
+    if (followUp) await hub.answer(id, followUp.id, { kind: 'ask', value: null });
+  };
+
+  const Missing = Type.Object({ message: Type.String(), closed: Type.Boolean() });
+
+  app.get(
+    '/api/runs/:id/session/targets',
+    { schema: { params: RunParams, response: { 200: Type.Array(OpenTargetSchema), ...errors } } },
+    async (req, reply) => {
+      if (!(await runs.get(req.params.id))) return reply.callNotFound();
+      const s = await externalSession(req.params.id);
+      if (!s) return [];
+      try {
+        return await hub.sessionTargets(s.agentId);
+      } catch (e) {
+        const err = runnerError(e);
+        return reply.code(err.code).send({ message: err.message });
+      }
+    },
+  );
+
+  app.post(
+    '/api/runs/:id/session/open',
+    {
+      schema: {
+        params: RunParams,
+        body: OpenProjectSchema,
+        response: { 204: Type.Null(), 410: Missing, ...errors },
+      },
+    },
+    async (req, reply) => {
+      if (!(await runs.get(req.params.id))) return reply.callNotFound();
+      const s = await externalSession(req.params.id);
+      if (!s)
+        return reply.code(409).send({ message: 'La sessione è in uso da Jeko o non c’è ancora' });
+      try {
+        const state = await hub.checkSession(s.agentId, s.sessionId);
+        if (state.exists === false) {
+          await closeMissing(req.params.id, s.followUp);
+          return reply.code(410).send({
+            message: 'La sessione non esiste più nell’agente',
+            closed: !!s.followUp,
+          });
+        }
+        if (state.busy)
+          return reply
+            .code(409)
+            .send({ message: 'La sessione è già aperta in un altro programma' });
+        const target = (await hub.sessionTargets(s.agentId)).find((t) => t.id === req.body.target);
+        if (!target) return reply.code(409).send({ message: 'Programma non disponibile' });
+        await hub.openSession(s.agentId, target.id, s.sessionId, s.cwd);
+        // Solo un task aperto va in pausa: uno chiuso Jeko non lo riprende più.
+        if (s.followUp)
+          await hub.setExternal(req.params.id, {
+            target: target.id,
+            label: target.label,
+            at: new Date().toISOString(),
+          });
+        return reply.code(204).send(null);
+      } catch (e) {
+        const err = runnerError(e);
+        return reply.code(err.code).send({ message: err.message });
+      }
+    },
+  );
+
+  // Riprende in Jeko la sessione aperta fuori: solo se l'altro programma l'ha lasciata.
+  app.post(
+    '/api/runs/:id/session/resume',
+    {
+      schema: {
+        params: RunParams,
+        response: { 200: Type.Object({ closed: Type.Boolean() }), ...errors },
+      },
+    },
+    async (req, reply) => {
+      const s = await runs.session(req.params.id);
+      if (!s) return reply.callNotFound();
+      if (!s.external || !s.agentId || !s.sessionId) {
+        await hub.setExternal(req.params.id, null);
+        return { closed: false };
+      }
+      try {
+        const state = await hub.checkSession(s.agentId, s.sessionId);
+        if (state.busy)
+          return reply.code(409).send({
+            message: `La sessione è ancora aperta in ${s.external.label}: chiudila e riprova`,
+          });
+        await hub.setExternal(req.params.id, null);
+        if (state.exists !== false) return { closed: false };
+        await closeMissing(req.params.id, (await externalSession(req.params.id))?.followUp ?? null);
+        return { closed: true };
+      } catch (e) {
+        const err = runnerError(e);
+        return reply.code(err.code).send({ message: err.message });
+      }
+    },
+  );
 
   app.post('/api/runs/:id/cancel', { schema: { params: RunParams } }, async (req, reply) => {
     if (!(await runs.get(req.params.id))) return reply.callNotFound();

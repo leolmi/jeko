@@ -119,6 +119,7 @@ export function geminiDriver(command: string[] = geminiCommand()): AgentDriver {
     preparePrompt: withPlainNote,
     toolCall: geminiToolCall,
     assist: turnAssistant(() => driver),
+    external: { terminalLabel: 'Gemini nel terminale', resumeArgs: (id) => ['--resume', id] },
     checks: (env) =>
       cliChecks('gemini', command, env, {
         env: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI'],

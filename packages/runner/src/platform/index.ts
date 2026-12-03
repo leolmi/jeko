@@ -27,6 +27,15 @@ export interface Platform {
   folderPicker: FolderPicker | undefined;
   /** Terminali e IDE installati, con cui aprire una cartella. */
   openers: OpenerFinder;
+  /**
+   * Apre un terminale che esegue il comando nella cartella e si chiude con lui; `name` (lettere,
+   * cifre, `-`) finisce nella riga di comando del terminale, così lo ritrova `countProcesses`.
+   */
+  runInTerminal(argv: string[], cwd: string, name: string): Promise<void>;
+  /** Apre un link col programma registrato per il suo schema (es. `vscode://`). */
+  openUri(uri: string): Promise<void>;
+  /** Quanti processi vivi hanno il testo nella riga di comando. */
+  countProcesses(text: string): Promise<number>;
   /** Estrae il pacchetto di aggiornamento in `dest`. */
   extract(archive: string, dest: string): Promise<void>;
   /** Riapre l'app di `appDir` appena il processo `pid` è uscito. */

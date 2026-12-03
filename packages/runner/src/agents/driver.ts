@@ -93,6 +93,25 @@ export interface AgentCaps {
   cost: boolean;
 }
 
+/** Link che apre la sessione in un IDE, dopo averci aperto la cartella. */
+export interface SessionLink {
+  /** Id dell'IDE fra i programmi del PC (`vscode`…): senza quello il link non si offre. */
+  ide: string;
+  label: string;
+  uri(sessionId: string): string;
+}
+
+/** Come riaprire una sessione dell'agente fuori da Jeko (es. per continuarla a mano). */
+export interface ExternalSessions {
+  /** Argomenti della sessione interattiva che la riprende, da eseguire in un terminale. */
+  resumeArgs(sessionId: string): string[];
+  /** Nome della voce del terminale (es. "Claude Code nel terminale"). */
+  terminalLabel: string;
+  links?: readonly SessionLink[];
+  /** Se la sessione esiste ancora (false se eliminata); assente se non si sa controllare. */
+  exists?(sessionId: string): boolean;
+}
+
 /** Tutto ciò che Jeko deve sapere di un agente (Claude Code, …). */
 export interface AgentDriver {
   /** Id stabile (impostazioni, diagnostica). */
@@ -122,6 +141,8 @@ export interface AgentDriver {
   /** Legge ora i limiti d'uso con un turno minimo, se l'agente li dà. */
   readLimits?(): Promise<LimitsReading | null>;
   probe?: ContextProbe;
+  /** Riapertura della sessione fuori da Jeko; assente se l'agente non lo permette. */
+  external?: ExternalSessions;
   /** Verifiche dell'agente (installato, accesso…), per la diagnostica. */
   checks(env: NodeJS.ProcessEnv): Promise<Check[]>;
 }

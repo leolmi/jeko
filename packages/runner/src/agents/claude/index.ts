@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { EFFORTS, MODEL_ALIASES, type Check, type ContextExclusions } from '@jeko/shared';
@@ -58,6 +58,18 @@ async function claudeChecks(command: string[], env: NodeJS.ProcessEnv): Promise<
   ];
 }
 
+/** La sessione è salvata: `<config>/projects/<cartella codificata>/<id>.jsonl`. */
+export function claudeSessionExists(id: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const projects = join(env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'), 'projects');
+  let dirs: string[];
+  try {
+    dirs = readdirSync(projects);
+  } catch {
+    return false;
+  }
+  return dirs.some((d) => existsSync(join(projects, d, `${id}.jsonl`)));
+}
+
 /** Driver di Claude Code (CLI `claude`). */
 export function claudeDriver(command: string[] = claudeCommand()): AgentDriver {
   return {
@@ -104,6 +116,19 @@ export function claudeDriver(command: string[] = claudeCommand()): AgentDriver {
     assist: claudeAssistant(command),
     readLimits: claudeLimitsProbe(command),
     probe: claudeContextProbe(command),
+    // L'app desktop di Claude non apre una sessione per id: c'è il terminale e l'estensione di VS Code.
+    external: {
+      terminalLabel: 'Claude Code nel terminale',
+      resumeArgs: (id) => ['--resume', id],
+      links: [
+        {
+          ide: 'vscode',
+          label: 'Claude Code in VS Code',
+          uri: (id) => `vscode://anthropic.claude-code/open?session=${encodeURIComponent(id)}`,
+        },
+      ],
+      exists: (id) => claudeSessionExists(id),
+    },
     checks: (env) => claudeChecks(command, env),
   };
 }

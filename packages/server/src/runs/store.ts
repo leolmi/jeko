@@ -8,6 +8,7 @@ import {
   runPath,
   type AgentChoice,
   type Answer,
+  type ExternalSession,
   type Prompt,
   type PromptRecord,
   type RunDetail,
@@ -252,6 +253,36 @@ export class RunStore {
         forkSession: r.forkSession ?? null,
         agentId: r.agentId ?? null,
       }));
+  }
+
+  /** Sessione dell'agente della run e cosa serve per aprirla fuori da Jeko; null se la run non c'è. */
+  async session(id: string): Promise<{
+    sessionId: string | null;
+    agentId: string | null;
+    cwd: string | null;
+    direct: boolean;
+    status: RunRowStatus;
+    external: ExternalSession | null;
+  } | null> {
+    const run = this.runs.get(id);
+    if (!run) return null;
+    return {
+      sessionId: run.state?.sessionId ?? null,
+      agentId: run.agentId ?? null,
+      cwd: run.cwd,
+      direct: run.workflow === DIRECT_WORKFLOW,
+      status: run.status,
+      external: run.external ?? null,
+    };
+  }
+
+  /** Sessione aperta fuori da Jeko (pausa) o ripresa (null); false se non è cambiato niente. */
+  async setExternal(id: string, external: ExternalSession | null): Promise<boolean> {
+    const run = this.runs.get(id);
+    if (!run || (!external && !run.external)) return false;
+    const { external: _, ...rest } = run;
+    this.write({ ...rest, ...(external && { external }), updatedAt: now() });
+    return true;
   }
 
   /** Fissa l'agente della run (al primo avvio). */

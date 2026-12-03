@@ -15,6 +15,7 @@ import { I18n } from '../core/i18n';
 import { Projects } from '../core/projects';
 import { AgentChoiceSelect } from '../ui/agent-choice';
 import { Icon } from '../ui/icon';
+import { WorkflowPolicies } from '../workflows/policies';
 import { WorkflowPreview } from '../workflows/preview';
 import { ProjectContext } from './project-context';
 import { ProjectPrompts } from './project-prompts';
@@ -30,6 +31,7 @@ import { ProjectPrompts } from './project-prompts';
     RouterLink,
     Icon,
     WorkflowPreview,
+    WorkflowPolicies,
     ProjectPrompts,
     ProjectContext,
     AgentChoiceSelect,
@@ -118,6 +120,9 @@ import { ProjectPrompts } from './project-prompts';
         @if (preview(); as wf) {
           <section class="mt-4 rounded-xl border border-line bg-surface p-4">
             <jk-workflow-preview [workflow]="wf" />
+            @if (wf.policies?.length) {
+              <jk-workflow-policies class="mt-4" [workflow]="wf" />
+            }
           </section>
         }
 

@@ -12,6 +12,8 @@ import {
   type Answer,
   type Check,
   type ContextInventory,
+  type ExternalSession,
+  type SessionState,
   type OpenTarget,
   type ProjectPrompt,
   type RunEvent,
@@ -52,7 +54,7 @@ const PROCESSES_TIMEOUT_MS = 60_000;
 /** Lettura dei limiti d'uso: un turno minimo dell'agente. */
 const LIMITS_TIMEOUT_MS = 90_000;
 
-export type AnswerOutcome = 'ok' | 'not-found' | 'already-answered' | 'wrong-kind';
+export type AnswerOutcome = 'ok' | 'not-found' | 'already-answered' | 'wrong-kind' | 'external';
 
 /**
  * Collega il runner (nello stesso processo) con le run salvate e con le pagine admin aperte.
@@ -146,6 +148,48 @@ export class RunnerHub {
       target,
       cwd,
     }));
+  }
+
+  /** Programmi con cui riaprire fuori da Jeko le sessioni dell'agente. */
+  sessionTargets(agentId: string, timeoutMs = OPEN_TIMEOUT_MS) {
+    return this.request<OpenTarget[]>(timeoutMs, (requestId) => ({
+      type: 'session.request',
+      requestId,
+      agentId,
+      op: { kind: 'targets' },
+    }));
+  }
+
+  /** Riapre la sessione dell'agente fuori da Jeko, nella cartella, col programma scelto. */
+  async openSession(
+    agentId: string,
+    target: string,
+    sessionId: string,
+    cwd: string,
+    timeoutMs = OPEN_TIMEOUT_MS,
+  ): Promise<void> {
+    await this.request(timeoutMs, (requestId) => ({
+      type: 'session.request',
+      requestId,
+      agentId,
+      op: { kind: 'open', target, sessionId, cwd },
+    }));
+  }
+
+  /** La sessione è aperta in un altro programma? Esiste ancora? */
+  checkSession(agentId: string, sessionId: string, timeoutMs = PROCESSES_TIMEOUT_MS) {
+    return this.request<SessionState>(timeoutMs, (requestId) => ({
+      type: 'session.request',
+      requestId,
+      agentId,
+      op: { kind: 'check', sessionId },
+    }));
+  }
+
+  /** Sessione del task aperta fuori da Jeko (pausa) o ripresa (null), avvisando le pagine. */
+  async setExternal(runId: string, external: ExternalSession | null): Promise<void> {
+    if (await this.runs.setExternal(runId, external))
+      this.broadcast({ type: 'run.external', runId, external });
   }
 
   /** Cosa claude carica all'avvio nella cartella: strumenti, server MCP, plugin e skill. */
@@ -268,6 +312,10 @@ export class RunnerHub {
     const current = await this.runs.getPrompt(promptId);
     if (!current || current.runId !== runId) return 'not-found';
     if (current.prompt.kind !== answer.kind) return 'wrong-kind';
+    // Sessione aperta fuori da Jeko: un nuovo turno la userebbe insieme all'altro programma.
+    const external = (await this.runs.session(runId))?.external;
+    // Chiudere si può: nessun messaggio (null, o vuoto se la validazione l'ha reso stringa).
+    if (external && !(answer.kind === 'ask' && !answer.value?.trim())) return 'external';
     const record = await this.runs.answerPrompt(promptId, answer);
     if (!record) return 'already-answered';
 
@@ -338,6 +386,11 @@ export class RunnerHub {
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : null);
       case 'prompts.result':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.prompts);
+      case 'session.result':
+        return this.settle(
+          msg.requestId,
+          msg.error ? new Error(msg.error) : (msg.targets ?? msg.state ?? null),
+        );
       case 'processes.result':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.processes);
       case 'context.result':
@@ -499,6 +552,8 @@ export class RunnerHub {
   private async setStatus(runId: string, status: RunRowStatus, error: string | null = null) {
     await this.runs.setStatus(runId, status, error);
     this.broadcast({ type: 'run.status', runId, status, error });
+    // Task chiuso: la sessione non è più di Jeko, la pausa non ha più senso.
+    if (FINAL_STATUSES.includes(status)) await this.setExternal(runId, null);
     await this.sendPath(runId);
   }
 

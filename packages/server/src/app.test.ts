@@ -320,6 +320,36 @@ describe('server', () => {
     expect((await runs.get(next.id))?.request).toBe('fai i test');
   });
 
+  it('con la sessione aperta fuori da Jeko il task è in pausa: si chiude ma non si continua', async () => {
+    const { runs, hub } = (app as JekoApp).jeko;
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/runs',
+      payload: { request: 'ciao', mode: 'headless', cwd: 'C:/dev/ext', direct: true },
+    });
+    const { id } = res.json() as { id: string };
+    const follow = { kind: 'ask' as const, stepId: 'seguito', question: 'Altro?', required: false };
+    const p = '00000000-0000-4000-8000-0000000000b1';
+    await runs.addPrompt(id, p, follow);
+    // Senza sessione né runner non c'è niente da aprire.
+    expect((await app.inject(`/api/runs/${id}/session/targets`)).json()).toEqual([]);
+
+    const at = new Date().toISOString();
+    await hub.setExternal(id, { target: 'session-terminal', label: 'Terminale', at });
+    expect((await runs.get(id))?.external).toMatchObject({ label: 'Terminale' });
+    const answer = (value: string | null) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/runs/${id}/prompts/${p}`,
+        payload: { kind: 'ask', value },
+      });
+    expect((await answer('continua')).statusCode).toBe(409);
+    // Chiudere si può, e toglie la pausa.
+    expect((await answer(null)).statusCode).toBe(204);
+    await hub.setExternal(id, null);
+    expect((await runs.get(id))?.external).toBeUndefined();
+  });
+
   it('salva i template e crea un progetto che li segue', async () => {
     const put = (name: string, prompt: string) =>
       app.inject({

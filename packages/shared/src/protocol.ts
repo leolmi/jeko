@@ -131,6 +131,21 @@ export const OpenTargetSchema = Type.Object({
 });
 export type OpenTarget = Static<typeof OpenTargetSchema>;
 
+/** Stato della sessione di un agente: aperta da un altro programma, ancora esistente (null: non si sa). */
+export const SessionStateSchema = Type.Object({
+  busy: Type.Boolean(),
+  exists: Type.Union([Type.Boolean(), Type.Null()]),
+});
+export type SessionState = Static<typeof SessionStateSchema>;
+
+/** Sessione di un task aperta fuori da Jeko: finché non la si riprende, Jeko non la tocca. */
+export const ExternalSessionSchema = Type.Object({
+  target: Type.String(),
+  label: Type.String(),
+  at: Timestamp,
+});
+export type ExternalSession = Static<typeof ExternalSessionSchema>;
+
 export const RunnerToServerSchema = Type.Union([
   Type.Object({
     type: Type.Literal('hello'),
@@ -192,6 +207,14 @@ export const RunnerToServerSchema = Type.Union([
   Type.Object({
     type: Type.Literal('target.opened'),
     requestId: Type.String({ minLength: 1 }),
+    error: Type.Optional(Type.String()),
+  }),
+  /** Esito di una `session.request`: programmi, stato della sessione o nulla (aperta), o l'errore. */
+  Type.Object({
+    type: Type.Literal('session.result'),
+    requestId: Type.String({ minLength: 1 }),
+    targets: Type.Optional(Type.Array(OpenTargetSchema)),
+    state: Type.Optional(SessionStateSchema),
     error: Type.Optional(Type.String()),
   }),
   /** Processi del task (dopo l'eventuale chiusura), o l'errore. */
@@ -300,6 +323,25 @@ export const ServerToRunnerSchema = Type.Union([
     requestId: Type.String({ minLength: 1 }),
     target: Type.String({ minLength: 1 }),
     cwd: Type.String({ minLength: 1 }),
+  }),
+  /**
+   * Sessione di un agente fuori da Jeko: con quali programmi si apre, aprirla con uno di
+   * quelli, o controllare se è aperta altrove o è stata eliminata.
+   */
+  Type.Object({
+    type: Type.Literal('session.request'),
+    requestId: Type.String({ minLength: 1 }),
+    agentId: AgentId,
+    op: Type.Union([
+      Type.Object({ kind: Type.Literal('targets') }),
+      Type.Object({
+        kind: Type.Literal('open'),
+        target: Type.String({ minLength: 1 }),
+        sessionId: Type.String({ minLength: 1 }),
+        cwd: Type.String({ minLength: 1 }),
+      }),
+      Type.Object({ kind: Type.Literal('check'), sessionId: Type.String({ minLength: 1 }) }),
+    ]),
   }),
   /** Processi lasciati attivi da un task: elenco, o chiusura di quelli vivi e poi l'elenco. */
   Type.Object({
@@ -450,6 +492,8 @@ export const RunSummarySchema = Type.Object({
   blank: Type.Optional(Type.Boolean()),
   /** Ragionamento e modello scelti all'avvio (task e progetto); assente se nessuno. */
   agent: Type.Optional(AgentChoiceSchema),
+  /** Sessione aperta fuori da Jeko: il task è in pausa finché non la si riprende. */
+  external: Type.Optional(ExternalSessionSchema),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -526,6 +570,8 @@ export type AdminMessage =
   | { type: 'run.prompt'; runId: string; prompt: PromptRecord }
   /** Percorso aggiornato della run, per l'elenco dei task. */
   | { type: 'run.path'; runId: string; path: StepMark[] }
+  /** Sessione del task aperta fuori da Jeko (pausa), o ripresa (null). */
+  | { type: 'run.external'; runId: string; external: ExternalSession | null }
   /** Un workflow di creazione ha aggiunto un progetto. */
   | { type: 'project.added'; project: Project }
   /** Task conclusi eliminati dall'utente. */

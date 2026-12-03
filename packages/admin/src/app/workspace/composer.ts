@@ -45,18 +45,20 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
         [placeholder]="
           !project()
             ? i18n.t('ws.empty')
-            : i18n.t(
-                followUp()
-                  ? 'composer.continue.placeholder'
-                  : fork()
-                    ? 'composer.fork.placeholder'
-                    : closed()
-                      ? 'composer.closed.placeholder'
-                      : 'composer.placeholder',
-                { name: project()!.name }
-              )
+            : followUp()?.paused
+              ? i18n.t('composer.paused.placeholder', { target: followUp()!.paused! })
+              : i18n.t(
+                  followUp()
+                    ? 'composer.continue.placeholder'
+                    : fork()
+                      ? 'composer.fork.placeholder'
+                      : closed()
+                        ? 'composer.closed.placeholder'
+                        : 'composer.placeholder',
+                  { name: project()!.name }
+                )
         "
-        [disabled]="!project()?.path"
+        [disabled]="!project()?.path || !!followUp()?.paused"
         [value]="draft()"
         (input)="setDraft($any($event.target).value)"
         (keydown.enter)="onEnter($any($event))"
@@ -198,7 +200,7 @@ export class TaskComposer {
   protected readonly sending = signal(false);
   protected readonly error = signal(false);
   protected readonly valid = computed(
-    () => !!this.project()?.path && this.draft().trim().length > 0,
+    () => !!this.project()?.path && !this.followUp()?.paused && this.draft().trim().length > 0,
   );
 
   constructor() {

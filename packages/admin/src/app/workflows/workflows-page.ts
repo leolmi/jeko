@@ -27,9 +27,13 @@ import { Projects } from '../core/projects';
 import { Realtime } from '../core/realtime';
 import { storage } from '../core/storage';
 import { Icon } from '../ui/icon';
+import { Segmented, type SegmentOption } from '../ui/segmented';
 import { diffLines } from './diff';
 import { YamlEditor } from './editor';
+import { WorkflowPolicies } from './policies';
 import { WorkflowPreview } from './preview';
+
+type View = 'preview' | 'yaml' | 'policies';
 
 /** Chiave del workflow nuovo, non ancora salvato. */
 const NEW = '';
@@ -47,13 +51,14 @@ steps:
 const CHECK_DELAY_MS = 300;
 
 /**
- * Workflow: elenco a sinistra; sopra lo YAML con l'anteprima (o la proposta dell'AI con le
- * differenze); sotto la chat per chiedere a claude una modifica. Niente si salva da solo:
- * ogni salvataggio crea una nuova versione.
+ * Workflow: elenco a sinistra; sopra una vista alla volta fra anteprima, YAML e policy (o
+ * quelle della proposta dell'AI, con le differenze al posto dell'editor); sotto la chat per
+ * chiedere a claude una modifica. Niente si salva da solo: ogni salvataggio crea una nuova
+ * versione.
  */
 @Component({
   selector: 'jk-workflows-page',
-  imports: [Icon, YamlEditor, WorkflowPreview],
+  imports: [Icon, Segmented, YamlEditor, WorkflowPreview, WorkflowPolicies],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex h-full' },
   template: `
@@ -129,41 +134,6 @@ const CHECK_DELAY_MS = 300;
               {{ i18n.t('wf.proposal.issues', { n: p.issues.length }) }}
             </p>
           }
-          <div class="mt-3 grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
-            <div
-              #diffBox
-              class="min-h-0 overflow-auto rounded-xl border border-line bg-surface py-2 font-mono text-xs leading-5"
-            >
-              @for (l of diff(); track $index) {
-                <div
-                  class="flex px-3 whitespace-pre"
-                  [attr.data-change]="l.kind !== 'same' || null"
-                  [class]="
-                    l.kind === 'add'
-                      ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
-                      : l.kind === 'del'
-                        ? 'bg-red-500/10 text-red-800 line-through decoration-red-500/40 dark:text-red-300'
-                        : 'text-muted'
-                  "
-                >
-                  <span class="w-4 shrink-0 select-none">{{
-                    l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ''
-                  }}</span>
-                  <span>{{ l.text || ' ' }}</span>
-                </div>
-              }
-            </div>
-            <div class="min-h-0 overflow-y-auto">
-              @if (proposedWorkflow(); as w) {
-                <jk-workflow-preview
-                  [workflow]="w"
-                  [editable]="true"
-                  [locked]="issues().length > 0"
-                  (policiesChange)="setPolicies($event)"
-                />
-              }
-            </div>
-          </div>
         } @else {
           <div class="flex flex-wrap items-center gap-3">
             <h2 class="font-mono text-lg font-semibold tracking-tight">
@@ -230,54 +200,113 @@ const CHECK_DELAY_MS = 300;
               {{ i18n.t('wf.delete.error') }}
             </p>
           }
-
-          <div class="mt-3 grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
-            <div class="flex min-h-0 flex-col gap-2">
-              <jk-yaml-editor
-                class="min-h-40 flex-1"
-                [label]="i18n.t('wf.yaml')"
-                [issues]="issues()"
-                [value]="text()"
-                (valueChange)="setText($event)"
-              />
-              @if (issues().length) {
-                <ul
-                  class="max-h-24 shrink-0 overflow-y-auto rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
-                >
-                  @for (i of issues(); track $index) {
-                    <li>
-                      @if (i.line) {
-                        <button
-                          type="button"
-                          class="text-left underline-offset-2 hover:underline"
-                          [title]="i18n.t('wf.line', { n: i.line })"
-                          (click)="editor()?.goTo(i.line)"
-                        >
-                          {{ format(i) }}
-                        </button>
-                      } @else {
-                        {{ format(i) }}
-                      }
-                    </li>
-                  }
-                </ul>
-              }
-            </div>
-            <div class="min-h-0 overflow-y-auto">
-              @if (preview(); as w) {
-                @if (issues().length) {
-                  <p class="mb-2 text-xs text-faint">{{ i18n.t('wf.previewStale') }}</p>
-                }
-                <jk-workflow-preview
-                  [workflow]="w"
-                  [editable]="true"
-                  [locked]="issues().length > 0"
-                  (policiesChange)="setPolicies($event)"
-                />
-              }
-            </div>
-          </div>
         }
+
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+          <jk-segmented [label]="i18n.t('wf.view')" [options]="views()" [(value)]="view" />
+          @if (!proposal() && issues().length && view() !== 'yaml') {
+            <button
+              type="button"
+              class="text-xs text-red-600 underline-offset-2 hover:underline dark:text-red-400"
+              (click)="view.set('yaml')"
+            >
+              {{ i18n.t('wf.issues', { n: issues().length }) }}
+            </button>
+          }
+        </div>
+
+        <!-- Una vista alla volta, a tutta pagina. In proposta: anteprima, differenze e policy di quella. -->
+        <div class="mt-3 flex min-h-0 flex-1 flex-col">
+          @switch (view()) {
+            @case ('yaml') {
+              @if (proposal()) {
+                <div
+                  #diffBox
+                  class="min-h-0 flex-1 overflow-auto rounded-xl border border-line bg-surface py-2 font-mono text-xs leading-5"
+                >
+                  @for (l of diff(); track $index) {
+                    <div
+                      class="flex px-3 whitespace-pre"
+                      [attr.data-change]="l.kind !== 'same' || null"
+                      [class]="
+                        l.kind === 'add'
+                          ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                          : l.kind === 'del'
+                            ? 'bg-red-500/10 text-red-800 line-through decoration-red-500/40 dark:text-red-300'
+                            : 'text-muted'
+                      "
+                    >
+                      <span class="w-4 shrink-0 select-none">{{
+                        l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ''
+                      }}</span>
+                      <span>{{ l.text || ' ' }}</span>
+                    </div>
+                  }
+                </div>
+              } @else {
+                <jk-yaml-editor
+                  class="min-h-40 flex-1"
+                  [label]="i18n.t('wf.yaml')"
+                  [issues]="issues()"
+                  [value]="text()"
+                  (valueChange)="setText($event)"
+                />
+                @if (issues().length) {
+                  <ul
+                    class="mt-2 max-h-24 shrink-0 overflow-y-auto rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+                  >
+                    @for (i of issues(); track $index) {
+                      <li>
+                        @if (i.line) {
+                          <button
+                            type="button"
+                            class="text-left underline-offset-2 hover:underline"
+                            [title]="i18n.t('wf.line', { n: i.line })"
+                            (click)="editor()?.goTo(i.line)"
+                          >
+                            {{ format(i) }}
+                          </button>
+                        } @else {
+                          {{ format(i) }}
+                        }
+                      </li>
+                    }
+                  </ul>
+                }
+              }
+            }
+            @case ('policies') {
+              <div class="min-h-0 flex-1 overflow-y-auto">
+                @if (proposal()) {
+                  @if (proposedWorkflow(); as w) {
+                    <jk-workflow-policies [workflow]="w" />
+                  }
+                } @else if (preview(); as w) {
+                  <jk-workflow-policies
+                    [workflow]="w"
+                    [editable]="true"
+                    [locked]="issues().length > 0"
+                    (policiesChange)="setPolicies($event)"
+                  />
+                }
+              </div>
+            }
+            @default {
+              <div class="min-h-0 flex-1 overflow-y-auto">
+                @if (proposal()) {
+                  @if (proposedWorkflow(); as w) {
+                    <jk-workflow-preview [workflow]="w" />
+                  }
+                } @else if (preview(); as w) {
+                  @if (issues().length) {
+                    <p class="mb-2 text-xs text-faint">{{ i18n.t('wf.previewStale') }}</p>
+                  }
+                  <jk-workflow-preview [workflow]="w" />
+                }
+              </div>
+            }
+          }
+        </div>
       </section>
 
       <!-- Chat: modifica chiesta all'AI sul workflow aperto. Bassa finché il testo è corto. -->
@@ -321,6 +350,14 @@ export class WorkflowsPage {
   private readonly http = inject(HttpClient);
   private readonly projects = inject(Projects);
   protected readonly NEW = NEW;
+
+  /** Vista mostrata: anteprima, YAML o policy. */
+  protected readonly view = signal<View>('preview');
+  protected readonly views = computed((): SegmentOption<View>[] => [
+    { value: 'preview', label: this.i18n.t('wf.view.preview'), icon: 'account_tree' },
+    { value: 'yaml', label: this.i18n.t('wf.view.yaml'), icon: 'code' },
+    { value: 'policies', label: this.i18n.t('wf.policies'), icon: 'shield' },
+  ]);
 
   private readonly list = httpResource<WorkflowRecord[]>(() => '/api/workflows', {
     defaultValue: [],

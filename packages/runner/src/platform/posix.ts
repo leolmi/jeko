@@ -58,6 +58,13 @@ const posix = {
     setTimeout(() => signal('SIGKILL'), KILL_GRACE_MS).unref();
   },
 
+  /** Processi con il testo nella riga di comando (`ps` stesso non ce l'ha). */
+  async countProcesses(text: string): Promise<number> {
+    const res = await collect(['ps', '-eo', 'args=']);
+    if (res.code !== 0) throw new Error(res.stderr.trim() || 'Processi non letti');
+    return res.stdout.split('\n').filter((l) => l.includes(text)).length;
+  },
+
   async extract(archive: string, dest: string): Promise<void> {
     await run('tar', ['-xzf', archive, '-C', dest]);
   },
@@ -203,6 +210,37 @@ const macOpeners: OpenerFinder = async () => {
   ];
 };
 
+/** Riga di shell che entra nella cartella ed esegue il comando. */
+export const shellLine = (argv: string[], cwd: string) =>
+  `cd ${shQuote(cwd)} && exec ${argv.map(shQuote).join(' ')}`;
+
+/** Il terminale di `$TERMINAL` o il primo installato; gnome-terminal vuole `--` invece di `-e`. */
+async function linuxRunInTerminal(argv: string[], cwd: string): Promise<void> {
+  const dirs = (process.env['PATH'] ?? '').split(delimiter).filter(Boolean);
+  const custom = process.env['TERMINAL'];
+  const bin = [...(custom ? [custom] : []), ...LINUX_TERMINALS.map((t) => t.bin)]
+    .map((b) => (isAbsolute(b) ? b : command(b, dirs)))
+    .find((f): f is string => !!f && isFile(f));
+  if (!bin) throw new Error('Nessun terminale trovato');
+  const sh = ['sh', '-c', shellLine(argv, cwd)];
+  await launch(bin, basename(bin) === 'gnome-terminal' ? ['--', ...sh] : ['-e', ...sh], cwd);
+}
+
+/** Una finestra nuova del Terminale di macOS. */
+async function macRunInTerminal(argv: string[], cwd: string): Promise<void> {
+  const line = shellLine(argv, cwd).replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+  await launch(
+    'osascript',
+    [
+      '-e',
+      `tell application "Terminal" to do script "${line}"`,
+      '-e',
+      'tell application "Terminal" to activate',
+    ],
+    cwd,
+  );
+}
+
 export function linux(arch: string): Platform {
   return {
     ...posix,
@@ -211,6 +249,8 @@ export function linux(arch: string): Platform {
     packageKey: arch === 'x64' ? 'linux-x64' : arch === 'arm64' ? 'linux-arm64' : null,
     folderPicker: linuxFolderPicker,
     openers: linuxOpeners,
+    runInTerminal: linuxRunInTerminal,
+    openUri: (uri) => launch('xdg-open', [uri], homedir()),
   };
 }
 
@@ -221,4 +261,6 @@ export const mac: Platform = {
   packageKey: 'mac-universal',
   folderPicker: macFolderPicker,
   openers: macOpeners,
+  runInTerminal: macRunInTerminal,
+  openUri: (uri) => launch('open', [uri], homedir()),
 };

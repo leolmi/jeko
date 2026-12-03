@@ -23,6 +23,7 @@ import type { Assistant, ContextProbe } from './agents/driver.js';
 import type { FolderPicker } from './folder-picker.js';
 import { deletePrompt, listPrompts, savePrompt } from './prompts.js';
 import { openWith, type OpenerFinder } from './open-with.js';
+import type { SessionTools } from './session-open.js';
 import { Journals } from './journal.js';
 import type { LinkSocket } from './link.js';
 
@@ -57,6 +58,8 @@ export interface ClientOptions {
   pickFolder?: FolderPicker | undefined;
   /** Terminali e IDE del PC con cui aprire una cartella; senza, nessuno. */
   openers?: OpenerFinder | undefined;
+  /** Sessioni degli agenti aperte fuori da Jeko; senza, le richieste ricevono un errore. */
+  sessions?: SessionTools | undefined;
   /** Cosa claude carica all'avvio in una cartella; senza, le richieste ricevono un errore. */
   probeContext?: ContextProbe | undefined;
   /** Una run è finita (chiusa, annullata, fallita): es. chiude i processi lasciati attivi. */
@@ -272,6 +275,8 @@ export class RunnerClient {
         return void this.openTargets(msg);
       case 'target.open':
         return void this.openTarget(msg);
+      case 'session.request':
+        return void this.sessionRequest(msg);
       case 'processes.request':
         return this.taskProcesses(msg);
       case 'context.request':
@@ -446,6 +451,27 @@ export class RunnerClient {
       const reason = e instanceof Error ? e.message : String(e);
       this.log.warn(`apri con ${msg.target}: ${reason}`);
       reply(reason);
+    }
+  }
+
+  // ---------- sessioni fuori da Jeko ----------
+
+  private async sessionRequest(msg: Extract<ServerToRunner, { type: 'session.request' }>) {
+    type Result = Omit<Extract<RunnerToServer, { type: 'session.result' }>, 'type' | 'requestId'>;
+    const reply = (r: Result) =>
+      this.raw({ type: 'session.result', requestId: msg.requestId, ...r });
+    const tools = this.opts.sessions;
+    if (!tools) return reply({ error: 'Sessioni non disponibili su questo sistema' });
+    try {
+      const { op, agentId } = msg;
+      if (op.kind === 'targets') return reply({ targets: await tools.targets(agentId) });
+      if (op.kind === 'check') return reply({ state: await tools.check(agentId, op.sessionId) });
+      await tools.open(agentId, op.target, op.sessionId, op.cwd);
+      reply({});
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      this.log.warn(`sessione (${msg.op.kind}): ${reason}`);
+      reply({ error: reason });
     }
   }
 

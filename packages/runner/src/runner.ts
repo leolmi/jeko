@@ -11,6 +11,7 @@ import type { LinkSocket } from './link.js';
 import { ApprovalEndpoint, pipePath } from './permissions/endpoint.js';
 import { platform } from './platform/index.js';
 import { ProcessRegistry } from './processes.js';
+import { sessionTools } from './session-open.js';
 
 export interface LocalRunner {
   client: RunnerClient;
@@ -47,6 +48,7 @@ export async function startRunner(opts: {
   const scriptsDir = opts.scriptsDir ?? dirname(fileURLToPath(import.meta.url));
   // Agente delle impostazioni per assistenza, contesto e verifiche; le run usano il proprio.
   let agentsConfig = '{}';
+  let agentsSettings: AgentsSettings | undefined;
   let agent = resolveAgent(undefined);
   const processes = new ProcessRegistry(join(dataDir, 'processes'));
 
@@ -57,6 +59,13 @@ export async function startRunner(opts: {
     dataDir,
     pickFolder: platform.folderPicker,
     openers: platform.openers,
+    // Le sessioni sono dell'agente fissato nella run, col comando delle impostazioni.
+    sessions: sessionTools((id) => runAgent(id, agentsSettings), {
+      openers: platform.openers,
+      runInTerminal: (argv, cwd, name) => platform.runInTerminal(argv, cwd, name),
+      openUri: (uri) => platform.openUri(uri),
+      countProcesses: (text) => platform.countProcesses(text),
+    }),
     assist: (prompt) => agent.assist(prompt),
     readLimits: async () => {
       if (!agent.readLimits) throw new Error(`${agent.label} non riporta i limiti d’uso`);
@@ -73,6 +82,7 @@ export async function startRunner(opts: {
       const next = JSON.stringify(agents);
       if (next === agentsConfig) return false;
       agentsConfig = next;
+      agentsSettings = agents;
       agent = resolveAgent(agents);
       return true;
     },

@@ -29,7 +29,13 @@ export class Runs {
    * Task diretto aperto nella pagina, in attesa del messaggio seguente: il composer lo manda lì
    * invece di avviare un task nuovo.
    */
-  readonly followUp = signal<{ runId: string; promptId: string; cwd: string | null } | null>(null);
+  readonly followUp = signal<{
+    runId: string;
+    promptId: string;
+    cwd: string | null;
+    /** Sessione aperta fuori da Jeko (nome del programma): finché non si riprende non si scrive. */
+    paused: string | null;
+  } | null>(null);
   /**
    * Task chiuso aperto nella pagina: il composer avvisa che ne avvia uno nuovo, che continua
    * da questo se `fork` (task diretto con una sessione di claude).
@@ -45,6 +51,16 @@ export class Runs {
       if (msg.type === 'run.path') {
         const { runId, path } = msg;
         return this.list.update((runs) => runs.map((r) => (r.id === runId ? { ...r, path } : r)));
+      }
+      if (msg.type === 'run.external') {
+        const { runId, external } = msg;
+        return this.list.update((runs) =>
+          runs.map((r) => {
+            if (r.id !== runId) return r;
+            const { external: _, ...rest } = r;
+            return external ? { ...rest, external } : rest;
+          }),
+        );
       }
       if (msg.type === 'run.prompt') {
         return this.list.update((runs) => runs.map((r) => named(r, msg.prompt)));
@@ -81,6 +97,11 @@ export class Runs {
   /** Chiude il task diretto e ne apre uno nuovo, vuoto, con le stesse caratteristiche. */
   renew(runId: string): Observable<RunSummary> {
     return this.add(this.http.post<RunSummary>(`/api/runs/${runId}/renew`, {}));
+  }
+
+  /** Riprende in Jeko la sessione aperta fuori; `closed` se non esisteva più (task chiuso). */
+  resumeSession(runId: string): Observable<{ closed: boolean }> {
+    return this.http.post<{ closed: boolean }>(`/api/runs/${runId}/session/resume`, {});
   }
 
   /** Elimina i task conclusi fra quelli dati; il server ignora quelli ancora aperti. */

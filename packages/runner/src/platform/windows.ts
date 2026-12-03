@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { windowsFolderPicker } from '../folder-picker.js';
 import type { Platform } from './index.js';
 import { windowsOpeners } from './windows-openers.js';
+import { windowsCountProcesses, windowsOpenUri, windowsRunInTerminal } from './windows-session.js';
 
 const run = promisify(execFile);
 
@@ -38,6 +39,9 @@ export const windows: Platform = {
   folderPicker: windowsFolderPicker,
 
   openers: windowsOpeners(),
+  runInTerminal: windowsRunInTerminal,
+  openUri: windowsOpenUri,
+  countProcesses: windowsCountProcesses,
 
   async extract(archive, dest) {
     // tar.exe di Windows (10 e successivi) apre anche gli zip; quello di Git, se nel PATH, no.

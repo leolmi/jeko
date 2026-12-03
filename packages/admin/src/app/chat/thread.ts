@@ -93,7 +93,7 @@ import { UsageBar } from './usage-bar';
         <jk-status [status]="r.status" />
         @if (project(); as p) {
           @if (p.path) {
-            <jk-open-with [projectId]="p.id" />
+            <jk-open-with [projectId]="p.id" [runId]="sessionRun()" />
           }
         }
         @if (!final() && alive().length > 0) {
@@ -287,9 +287,29 @@ import { UsageBar } from './usage-bar';
           @if (followUp(); as p) {
             <li class="mt-2 flex items-center gap-3 text-xs text-muted">
               <span class="h-px flex-1 bg-line"></span>
-              <span>{{
-                i18n.t(r.blank && !r.request ? 'thread.followUp.blank' : 'thread.followUp')
-              }}</span>
+              @if (r.external; as ext) {
+                <span
+                  class="text-amber-600 dark:text-amber-400"
+                  [title]="i18n.t('thread.external.hint')"
+                >
+                  <jk-icon name="pause" [size]="14" class="align-[-2px]" />
+                  {{ i18n.t('thread.external', { target: ext.label }) }}
+                </span>
+                <button
+                  type="button"
+                  class="jk-btn-ghost px-2 py-1 text-xs"
+                  [title]="i18n.t('thread.external.hint')"
+                  [disabled]="resuming()"
+                  (click)="resumeSession(r.id)"
+                >
+                  <jk-icon name="play_arrow" [size]="14" />
+                  {{ i18n.t('thread.external.resume') }}
+                </button>
+              } @else {
+                <span>{{
+                  i18n.t(r.blank && !r.request ? 'thread.followUp.blank' : 'thread.followUp')
+                }}</span>
+              }
               @if (closeError()) {
                 <span class="text-red-600 dark:text-red-400">{{
                   i18n.t('thread.followUp.error')
@@ -438,6 +458,16 @@ export class Thread {
   protected readonly processes = signal<TaskProcess[]>([]);
   protected readonly alive = computed(() => this.processes().filter((p) => p.alive));
   protected readonly stopping = signal(false);
+  /**
+   * Task diretto la cui sessione si può aprire fuori da Jeko: in attesa del messaggio seguente
+   * (e non già aperta altrove) o chiuso.
+   */
+  protected readonly sessionRun = computed(() => {
+    const r = this.run();
+    if (!r || !this.direct()) return null;
+    return (this.followUp() && !r.external) || this.final() ? r.id : null;
+  });
+  protected readonly resuming = signal(false);
 
   constructor() {
     if (!this.notes.loaded()) this.notes.load();
@@ -456,7 +486,11 @@ export class Thread {
     effect(() => {
       const p = this.followUp();
       const r = this.run();
-      this.runs.followUp.set(p && r ? { runId: r.id, promptId: p.id, cwd: r.cwd } : null);
+      this.runs.followUp.set(
+        p && r
+          ? { runId: r.id, promptId: p.id, cwd: r.cwd, paused: r.external?.label ?? null }
+          : null,
+      );
     });
     effect(() => {
       const r = this.run();
@@ -475,6 +509,10 @@ export class Thread {
       switch (msg.type) {
         case 'run.status':
           return this.run.set({ ...r, status: msg.status, error: msg.error });
+        case 'run.external': {
+          const { external: _, ...rest } = r;
+          return this.run.set(msg.external ? { ...rest, external: msg.external } : rest);
+        }
         case 'run.event':
           if (r.events.some((e) => e.seq === msg.record.seq)) return;
           return this.run.set({
@@ -544,6 +582,26 @@ export class Thread {
     this.leave(this.runs.renew(runId), (next) => {
       this.notes.moveRun(runId, next.id);
       return ['/runs', next.id];
+    });
+  }
+
+  /**
+   * Riprende in Jeko la sessione aperta fuori, se l'altro programma l'ha lasciata. Se nel
+   * frattempo è stata eliminata il server chiude il task: lo si dice e si invita a crearne uno.
+   */
+  protected resumeSession(runId: string): void {
+    if (this.resuming()) return;
+    this.resuming.set(true);
+    this.runs.resumeSession(runId).subscribe({
+      next: ({ closed }) => {
+        this.resuming.set(false);
+        if (closed) globalThis.alert(this.i18n.t('open.session.closed'));
+      },
+      error: (e: unknown) => {
+        this.resuming.set(false);
+        const error = e instanceof HttpErrorResponse ? (e.error?.message ?? e.message) : String(e);
+        globalThis.alert(this.i18n.t('thread.external.failed', { error }));
+      },
     });
   }
 
