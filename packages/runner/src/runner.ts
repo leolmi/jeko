@@ -33,8 +33,10 @@ export async function startRunner(opts: {
 
   // Endpoint dei permessi su named pipe: nessuna porta, nemmeno locale. Il nome è fisso
   // (i turni sopravvissuti a un riavvio lo ritrovano) e fa anche da lucchetto: un solo runner.
+  // `JEKO_RUNNER_PIPE` dà un altro nome: serve a un ambiente di prova accanto all'app installata.
   const user = userInfo().username.replace(/[^\w.-]/g, '_');
-  const endpoint = new ApprovalEndpoint(pipePath(`jeko-runner-${user}`));
+  const name = process.env['JEKO_RUNNER_PIPE'] ?? `jeko-runner-${user}`;
+  const endpoint = new ApprovalEndpoint(pipePath(name));
   try {
     await endpoint.start();
   } catch (e) {

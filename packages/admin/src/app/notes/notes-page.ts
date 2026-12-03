@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import type { Note, NoteKind } from '@jeko/shared';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
@@ -21,7 +21,7 @@ interface Group {
  */
 @Component({
   selector: 'jk-notes-page',
-  imports: [Icon, Md, Segmented],
+  imports: [RouterLink, Icon, Md, Segmented],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full overflow-y-auto' },
   template: `
@@ -139,19 +139,50 @@ interface Group {
                         <span class="text-amber-700 dark:text-amber-400">{{
                           i18n.t(n.projectId ? 'notes.pending' : 'notes.pending.new')
                         }}</span>
+                      } @else if (n.runId && notes.isWorking(n)) {
+                        <a
+                          class="text-amber-700 underline hover:text-fg dark:text-amber-400"
+                          [routerLink]="['/runs', n.runId]"
+                          >{{ i18n.t('notes.working.run') }}</a
+                        >
+                      } @else if (notes.isWorking(n)) {
+                        <span class="text-amber-700 dark:text-amber-400">{{
+                          i18n.t('notes.working')
+                        }}</span>
                       }
                     </p>
                   </div>
                   <span class="ml-auto flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      class="jk-btn-outline py-1 text-xs"
-                      [title]="i18n.t(n.projectId ? 'notes.toTask.hint' : 'notes.toProject.hint')"
-                      (click)="toTask(n)"
-                    >
-                      <jk-icon name="arrow_forward" [size]="14" />
-                      {{ i18n.t(n.projectId ? 'notes.toTask' : 'notes.toProject') }}
-                    </button>
+                    @if (notes.isWorking(n)) {
+                      <button
+                        type="button"
+                        class="jk-btn-outline py-1 text-xs"
+                        [title]="i18n.t('notes.restore.hint')"
+                        (click)="notes.settle(n, false)"
+                      >
+                        <jk-icon name="undo" [size]="14" />
+                        {{ i18n.t('notes.restore') }}
+                      </button>
+                      <button
+                        type="button"
+                        class="jk-btn-ghost px-1.5 py-1"
+                        [title]="i18n.t('notes.done')"
+                        [attr.aria-label]="i18n.t('notes.done')"
+                        (click)="notes.settle(n, true)"
+                      >
+                        <jk-icon name="check" [size]="16" />
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="jk-btn-outline py-1 text-xs"
+                        [title]="i18n.t(n.projectId ? 'notes.toTask.hint' : 'notes.toProject.hint')"
+                        (click)="toTask(n)"
+                      >
+                        <jk-icon name="arrow_forward" [size]="14" />
+                        {{ i18n.t(n.projectId ? 'notes.toTask' : 'notes.toProject') }}
+                      </button>
+                    }
                     <button
                       type="button"
                       class="jk-btn-ghost px-1.5 py-1"
@@ -209,9 +240,9 @@ export class NotesPage {
     [...this.projects.list()].sort((a, b) => a.name.localeCompare(b.name)),
   );
 
-  /** Note da fare per progetto, in ordine di nome; quelle senza progetto in fondo. */
+  /** Note da fare o in lavorazione per progetto, in ordine di nome; senza progetto in fondo. */
   protected readonly groups = computed((): Group[] => {
-    const todo = this.notes.todo();
+    const todo = this.notes.open();
     const groups: Group[] = this.projectOptions()
       .map((p) => ({ id: p.id, name: p.name, notes: todo.filter((n) => n.projectId === p.id) }))
       .filter((g) => g.notes.length);

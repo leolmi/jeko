@@ -18,8 +18,9 @@ function readPending(): Record<string, string[]> {
 
 /**
  * Note (idee e problemi), con o senza progetto. "Crea task" mette il testo nella chat del
- * progetto (o nella richiesta di un progetto nuovo): le note restano in attesa finché il task
- * non parte, poi si legano a lui.
+ * progetto (o nella richiesta di un progetto nuovo) e la mette in lavorazione: resta in attesa
+ * finché il task non parte, poi si lega a lui. Chiuso il task, la nota è lavorata (esce
+ * dall'elenco) o torna da fare; in lavorazione si può sempre sbloccare.
  */
 @Injectable({ providedIn: 'root' })
 export class Notes {
@@ -28,7 +29,9 @@ export class Notes {
   readonly list = signal<Note[]>([]);
   readonly loaded = signal(false);
   /** Note ancora da trasformare in task. */
-  readonly todo = computed(() => this.list().filter((n) => !n.runId));
+  readonly todo = computed(() => this.list().filter((n) => !n.status));
+  /** Note da fare o in lavorazione: quelle lavorate escono dall'elenco. */
+  readonly open = computed(() => this.list().filter((n) => n.status !== 'done'));
   /** Note messe in una chat e non ancora diventate un task, per progetto (o `NEW_PROJECT`). */
   readonly pending = signal<Record<string, string[]>>(readPending());
 
@@ -59,23 +62,38 @@ export class Notes {
   async remove(note: Note): Promise<void> {
     await firstValueFrom(this.http.delete(`/api/notes/${note.id}`));
     this.list.update((l) => l.filter((n) => n.id !== note.id));
-    const key = note.projectId ?? NEW_PROJECT;
-    const ids = (this.pending()[key] ?? []).filter((x) => x !== note.id);
-    if (ids.length) this.pending.update((p) => ({ ...p, [key]: ids }));
-    else this.dropPending(key);
+    this.unpend(note);
   }
 
   isPending(note: Note): boolean {
     return (this.pending()[note.projectId ?? NEW_PROJECT] ?? []).includes(note.id);
   }
 
+  /** In lavorazione: messa in una chat o in un task, non va ripresa. */
+  isWorking(note: Note): boolean {
+    return note.status === 'working';
+  }
+
+  /** Note in lavorazione nel task. */
+  ofRun(runId: string): Note[] {
+    return this.list().filter((n) => n.runId === runId && n.status === 'working');
+  }
+
   /**
-   * Mette la nota in attesa di diventare un task. Con un progetto il testo va nella sua chat,
-   * in fondo a quello già scritto; senza, lo prende la pagina del nuovo progetto.
+   * Mette la nota in lavorazione, in attesa di diventare un task. Con un progetto il testo va
+   * nella sua chat, in fondo a quello già scritto (o al suo posto, con `replace`); senza, lo
+   * prende la pagina del nuovo progetto.
    */
-  toTask(note: Note): void {
+  toTask(note: Note, { replace = false } = {}): void {
     const key = note.projectId ?? NEW_PROJECT;
-    if (!this.isPending(note)) {
+    if (!this.isWorking(note)) this.patch(note.id, { status: 'working' });
+    if (replace && note.projectId) {
+      // Il testo della chat diventa solo questa nota: le altre messe lì tornano da fare.
+      for (const id of this.pending()[key] ?? [])
+        if (id !== note.id) this.patch(id, { status: null });
+      this.pending.update((p) => ({ ...p, [key]: [note.id] }));
+      this.projects.setDraft(note.projectId, note.body);
+    } else if (!this.isPending(note)) {
       this.pending.update((p) => ({ ...p, [key]: [...(p[key] ?? []), note.id] }));
       if (note.projectId) {
         const draft = (this.projects.drafts()[note.projectId] ?? '').trim();
@@ -94,8 +112,43 @@ export class Notes {
       .join('\n\n');
   }
 
-  /** La chat è stata svuotata (o lasciata): le note tornano da fare. */
+  /** La chat è stata svuotata prima di inviarla: le note messe lì tornano da fare. */
   dropPending(key: string): void {
+    for (const id of this.pending()[key] ?? []) this.patch(id, { status: null });
+    this.clearPending(key);
+  }
+
+  /** Il task è partito (o è continuato): le note in attesa si legano a lui. */
+  linkRun(key: string, runId: string): void {
+    const ids = this.pending()[key] ?? [];
+    this.clearPending(key);
+    for (const id of ids) this.patch(id, { runId, status: 'working' });
+  }
+
+  /** Il task ne continua un altro (nuova sessione): le sue note in lavorazione passano a lui. */
+  moveRun(from: string, to: string): void {
+    for (const n of this.ofRun(from)) this.patch(n.id, { runId: to });
+  }
+
+  /** Chiuso il task: le sue note sono lavorate (escono dall'elenco) o tornano da fare. */
+  settleRun(runId: string, done: boolean): void {
+    for (const n of this.ofRun(runId)) this.settle(n, done);
+  }
+
+  /** Lavorata (esce dall'elenco) o di nuovo da fare (sbloccata). */
+  settle(note: Note, done: boolean): void {
+    this.unpend(note);
+    this.patch(note.id, done ? { status: 'done' } : { status: null, runId: null });
+  }
+
+  private unpend(note: Note): void {
+    const key = note.projectId ?? NEW_PROJECT;
+    const ids = (this.pending()[key] ?? []).filter((x) => x !== note.id);
+    if (ids.length) this.pending.update((p) => ({ ...p, [key]: ids }));
+    else this.clearPending(key);
+  }
+
+  private clearPending(key: string): void {
     if (!this.pending()[key]) return;
     this.pending.update((p) => {
       const { [key]: _gone, ...rest } = p;
@@ -103,15 +156,10 @@ export class Notes {
     });
   }
 
-  /** Il task è partito: le note in attesa si legano a lui. */
-  linkRun(key: string, runId: string): void {
-    const ids = this.pending()[key] ?? [];
-    this.dropPending(key);
-    for (const id of ids) {
-      this.http.patch<Note>(`/api/notes/${id}`, { runId }).subscribe({
-        next: (saved) => this.list.update((l) => l.map((n) => (n.id === id ? saved : n))),
-        error: () => undefined,
-      });
-    }
+  private patch(id: string, body: UpdateNote): void {
+    this.http.patch<Note>(`/api/notes/${id}`, body).subscribe({
+      next: (saved) => this.list.update((l) => l.map((n) => (n.id === id ? saved : n))),
+      error: () => undefined,
+    });
   }
 }

@@ -1,11 +1,13 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { RunSummary, WorkflowRecord } from '@jeko/shared';
+import type { Note, RunSummary, WorkflowRecord } from '@jeko/shared';
 import { I18n } from '../core/i18n';
+import { Notes } from '../core/notes';
 import { isOpen, Projects } from '../core/projects';
 import { Runs } from '../core/runs';
 import { Icon } from '../ui/icon';
+import { Menu, MENU_ITEM } from '../ui/menu';
 import { OpenWith } from '../ui/open-with';
 import { runTone, TONES } from '../ui/mode-tone';
 import { RunPath } from '../ui/run-path';
@@ -14,7 +16,7 @@ import { Status } from '../ui/status';
 /** Task del progetto attivo: prima quelli aperti, a richiesta anche quelli chiusi. */
 @Component({
   selector: 'jk-tasks',
-  imports: [RouterLink, Icon, OpenWith, Status, RunPath],
+  imports: [RouterLink, Icon, Menu, OpenWith, Status, RunPath],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full overflow-y-auto' },
   template: `
@@ -32,6 +34,41 @@ import { Status } from '../ui/status';
               <jk-icon name="account_tree" [size]="14" />
               <span class="font-mono">{{ p.workflow ?? develop()[0]?.name ?? '—' }}</span>
             </a>
+            @if (projectNotes().length) {
+              <jk-menu
+                [label]="i18n.t('tasks.notes', { n: projectNotes().length })"
+                button="jk-btn-ghost gap-1 px-1.5 py-1 text-xs"
+                (opened)="notes.load()"
+              >
+                <jk-icon trigger name="lightbulb" [size]="16" />
+                <span trigger class="tabular-nums">{{ projectNotes().length }}</span>
+                @for (n of projectNotes(); track n.id) {
+                  @let working = notes.isWorking(n);
+                  <button
+                    type="button"
+                    role="menuitem"
+                    [class]="NOTE_ITEM"
+                    [title]="working ? i18n.t('notes.restore.hint') + ' — ' + n.body : n.body"
+                    (click)="working ? notes.settle(n, false) : noteToChat(n)"
+                  >
+                    <jk-icon
+                      [name]="n.kind === 'idea' ? 'lightbulb' : 'bug_report'"
+                      [size]="16"
+                      [class]="n.kind === 'idea' ? 'text-amber-500' : 'text-red-500'"
+                    />
+                    <span class="min-w-0 flex-1 truncate" [class.text-faint]="working">{{
+                      firstLine(n.body)
+                    }}</span>
+                    @if (working) {
+                      <span class="flex shrink-0 items-center gap-1 text-xs text-faint">
+                        <jk-icon name="undo" [size]="14" />
+                        {{ i18n.t('notes.restore') }}
+                      </span>
+                    }
+                  </button>
+                }
+              </jk-menu>
+            }
             @if (p.path) {
               <jk-open-with [projectId]="p.id" />
             }
@@ -157,6 +194,16 @@ export class Tasks {
     (this.workflows.hasValue() ? this.workflows.value() : []).filter((w) => w.kind === 'develop'),
   );
 
+  protected readonly notes = inject(Notes);
+  protected readonly NOTE_ITEM = `${MENU_ITEM} max-w-96`;
+  /** Idee e problemi del progetto attivo da fare (prima) o in lavorazione. */
+  protected readonly projectNotes = computed(() => {
+    const id = this.projects.active()?.id;
+    const mine = this.notes.open().filter((n) => n.projectId === id);
+    return [...mine.filter((n) => !n.status), ...mine.filter((n) => n.status)];
+  });
+  protected firstLine = (body: string) => body.trim().split('\n')[0];
+
   private readonly runs = inject(Runs);
   protected readonly isOpen = isOpen;
   protected readonly runTone = runTone;
@@ -173,6 +220,18 @@ export class Tasks {
     if (!globalThis.confirm(ask)) return;
     this.deleteError.set(false);
     this.runs.remove(ids).catch(() => this.deleteError.set(true));
+  }
+
+  constructor() {
+    if (!this.notes.loaded()) this.notes.load();
+  }
+
+  /** Mette la nota nella chat al posto del testo che c'è, chiedendo prima se ce n'è altro. */
+  protected noteToChat(n: Note): void {
+    const draft = (this.projects.drafts()[n.projectId ?? ''] ?? '').trim();
+    if (draft && draft !== n.body.trim() && !globalThis.confirm(this.i18n.t('tasks.notes.replace')))
+      return;
+    this.notes.toTask(n, { replace: true });
   }
 
   protected remove(id: string, name: string): void {

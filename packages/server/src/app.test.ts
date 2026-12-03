@@ -64,9 +64,16 @@ describe('server', () => {
     const patch = (payload: object) =>
       app.inject({ method: 'PATCH', url: `/api/notes/${note.id}`, payload });
     const runId = '11111111-1111-4111-8111-111111111111';
-    expect((await patch({ kind: 'idea', runId })).json()).toMatchObject({ kind: 'idea', runId });
-    const reopened = (await patch({ runId: null, projectId: null })).json() as object;
+    expect((await patch({ kind: 'idea', runId, status: 'working' })).json()).toMatchObject({
+      kind: 'idea',
+      runId,
+      status: 'working',
+    });
+    expect((await patch({ status: 'done' })).json()).toMatchObject({ status: 'done' });
+    expect((await patch({ status: 'altro' })).statusCode).toBe(400);
+    const reopened = (await patch({ runId: null, status: null, projectId: null })).json() as object;
     expect(reopened).not.toHaveProperty('runId');
+    expect(reopened).not.toHaveProperty('status');
     expect(reopened).not.toHaveProperty('projectId');
     expect((await patch({ projectId: ghost })).statusCode).toBe(422);
     await patch({ projectId: project.id });

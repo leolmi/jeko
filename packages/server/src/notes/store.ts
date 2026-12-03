@@ -10,7 +10,10 @@ export class NoteStore {
 
   constructor(dataDir: string) {
     this.file = join(dataDir, 'notes.json');
-    this.items = readJson<Note[]>(this.file, []);
+    // Prima dello stato, una nota legata a un task contava come fatta.
+    this.items = readJson<Note[]>(this.file, []).map((n) =>
+      n.runId && !n.status ? { ...n, status: 'done' } : n,
+    );
   }
 
   /** Tutte le note, le più recenti prima. */
@@ -41,10 +44,12 @@ export class NoteStore {
       ...(n.kind !== undefined && { kind: n.kind }),
       ...(n.projectId && { projectId: n.projectId }),
       ...(n.runId && { runId: n.runId }),
+      ...(n.status && { status: n.status }),
       updatedAt: now(),
     };
     if (n.projectId === null) delete updated.projectId;
     if (n.runId === null) delete updated.runId;
+    if (n.status === null) delete updated.status;
     this.save(this.items.map((x) => (x.id === id ? updated : x)));
     return updated;
   }

@@ -140,6 +140,13 @@ export const SaveProjectPromptSchema = Type.Object(
 export const NoteKindSchema = Type.Union([Type.Literal('idea'), Type.Literal('issue')]);
 export type NoteKind = Static<typeof NoteKindSchema>;
 
+/**
+ * Stato della nota (assente = da fare): `working` = in lavorazione, messa in una chat o in un
+ * task (non va ripresa, si può sbloccare); `done` = lavorata, fuori dall'elenco.
+ */
+export const NoteStatusSchema = Type.Union([Type.Literal('working'), Type.Literal('done')]);
+export type NoteStatus = Static<typeof NoteStatusSchema>;
+
 const NoteBody = Type.String({ minLength: 1, maxLength: 20_000, pattern: '\\S' });
 
 export const NoteSchema = Type.Object(
@@ -151,8 +158,9 @@ export const NoteSchema = Type.Object(
     body: Type.String(),
     createdAt: Timestamp,
     updatedAt: Timestamp,
-    /** Task in cui è stata trasformata; assente = ancora da fare. */
+    /** Task in cui è stata trasformata; assente = nessuno (ancora). */
     runId: Type.Optional(Id),
+    status: Type.Optional(NoteStatusSchema),
   },
   { additionalProperties: false },
 );
@@ -175,8 +183,10 @@ export const UpdateNoteSchema = Type.Object(
     kind: Type.Optional(NoteKindSchema),
     /** null = nessun progetto. */
     projectId: Type.Optional(Type.Union([Id, Type.Null()])),
-    /** null = di nuovo da fare. */
+    /** null = nessun task. */
     runId: Type.Optional(Type.Union([Id, Type.Null()])),
+    /** null = di nuovo da fare. */
+    status: Type.Optional(Type.Union([NoteStatusSchema, Type.Null()])),
   },
   { additionalProperties: false },
 );

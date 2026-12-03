@@ -24,6 +24,7 @@ import {
   type TaskProcess,
 } from '@jeko/shared';
 import { I18n, type I18nKey } from '../core/i18n';
+import { Notes } from '../core/notes';
 import { Projects } from '../core/projects';
 import { Realtime } from '../core/realtime';
 import { named, Runs } from '../core/runs';
@@ -321,6 +322,43 @@ import { UsageBar } from './usage-bar';
               <span class="h-px flex-1 bg-line"></span>
             </li>
           }
+          @if (final() && runNotes().length) {
+            <li
+              class="mt-2 flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-3"
+            >
+              <p class="text-sm">{{ i18n.t('thread.notes.ask') }}</p>
+              <ul class="flex flex-col gap-1">
+                @for (n of runNotes(); track n.id) {
+                  <li class="flex min-w-0 items-center gap-2 text-sm text-muted">
+                    <jk-icon
+                      [name]="n.kind === 'idea' ? 'lightbulb' : 'bug_report'"
+                      [size]="16"
+                      [class]="n.kind === 'idea' ? 'text-amber-500' : 'text-red-500'"
+                    />
+                    <span class="min-w-0 truncate" [title]="n.body">{{ firstLine(n.body) }}</span>
+                  </li>
+                }
+              </ul>
+              <div class="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  class="jk-btn-ghost py-1 text-xs"
+                  (click)="settle(r.id, false)"
+                >
+                  <jk-icon name="undo" [size]="14" />
+                  {{ i18n.t('thread.notes.no') }}
+                </button>
+                <button
+                  type="button"
+                  class="jk-btn-primary py-1 text-xs"
+                  (click)="settle(r.id, true)"
+                >
+                  <jk-icon name="check" [size]="14" />
+                  {{ i18n.t('thread.notes.yes') }}
+                </button>
+              </div>
+            </li>
+          }
         </ol>
       </div>
     }
@@ -371,6 +409,15 @@ export class Thread {
   /** Chiusura del task in corso, o non riuscita. */
   protected readonly closing = signal(false);
   protected readonly closeError = signal(false);
+  private readonly notes = inject(Notes);
+  /** Note in lavorazione nel task: a task concluso si chiede se sono state lavorate. */
+  protected readonly runNotes = computed(() => {
+    const r = this.run();
+    return r ? this.notes.ofRun(r.id) : [];
+  });
+  protected firstLine = (body: string) => body.trim().split('\n')[0];
+  /** Chiuso dall'utente: risposto sulle note, si torna ai task del progetto. */
+  private backAfterSettle = false;
   /** Task di cui si aspetta il dettaglio, e se nel frattempo ne è cambiato qualcosa. */
   private loading: string | null = null;
   private stale = false;
@@ -393,6 +440,7 @@ export class Thread {
   protected readonly stopping = signal(false);
 
   constructor() {
+    if (!this.notes.loaded()) this.notes.load();
     effect(() => this.load(this.id()));
     // A task aperto si guarda quali processi ha lasciato attivi, a ogni cambio di stato (es. a
     // fine turno); a task chiuso li ha già chiusi Jeko.
@@ -479,24 +527,41 @@ export class Thread {
     });
   }
 
-  /** Chiude il task e torna ai task del progetto. */
+  /**
+   * Chiude il task e torna ai task del progetto; se lavorava delle note, prima si resta qui a
+   * chiedere se sono state lavorate.
+   */
   protected closeTask(runId: string, promptId: string): void {
-    this.leave(this.runs.continue(runId, promptId, null), () => ['/']);
+    this.leave(this.runs.continue(runId, promptId, null), () => {
+      if (!this.notes.ofRun(runId).length) return ['/'];
+      this.backAfterSettle = true;
+      return null;
+    });
   }
 
-  /** Chiude il task e apre una nuova sessione con le stesse caratteristiche. */
+  /** Chiude il task e apre una nuova sessione con le stesse caratteristiche (e le sue note). */
   protected renewTask(runId: string): void {
-    this.leave(this.runs.renew(runId), (next) => ['/runs', next.id]);
+    this.leave(this.runs.renew(runId), (next) => {
+      this.notes.moveRun(runId, next.id);
+      return ['/runs', next.id];
+    });
   }
 
-  private leave<T>(request: Observable<T>, to: (result: T) => string[]): void {
+  /** Le note del task chiuso sono lavorate (escono dall'elenco) o tornano da fare. */
+  protected settle(runId: string, done: boolean): void {
+    this.notes.settleRun(runId, done);
+    if (this.backAfterSettle) void this.router.navigate(['/']);
+  }
+
+  private leave<T>(request: Observable<T>, to: (result: T) => string[] | null): void {
     if (this.closing()) return;
     this.closing.set(true);
     this.closeError.set(false);
     request.subscribe({
       next: (result) => {
         this.closing.set(false);
-        void this.router.navigate(to(result));
+        const path = to(result);
+        if (path) void this.router.navigate(path);
       },
       error: () => {
         this.closing.set(false);

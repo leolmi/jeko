@@ -231,7 +231,13 @@ export class TaskComposer {
     // Task diretto aperto in pagina: il messaggio lo continua, non ne avvia uno nuovo.
     const f = this.followUp();
     if (f) {
-      this.runs.continue(f.runId, f.promptId, request).subscribe({ next: done, error });
+      this.runs.continue(f.runId, f.promptId, request).subscribe({
+        next: () => {
+          this.notes.linkRun(p.id, f.runId);
+          done();
+        },
+        error,
+      });
       return;
     }
     const from = this.fork()?.id;
