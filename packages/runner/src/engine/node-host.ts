@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { claudeDriver } from '../agents/claude/index.js';
-import type { AgentDriver } from '../agents/driver.js';
+import type { AgentDriver, LimitsReading } from '../agents/driver.js';
 import { knowledgePrompt, type ContextExclusions, type RunEvent } from '@jeko/shared';
 import { loadKnowledge } from '../knowledge.js';
 import { readPrompt } from '../prompts.js';
@@ -30,6 +30,8 @@ export interface NodeHostOptions {
   exclude?: ContextExclusions;
   /** Processi che restano attivi dopo il turno (strumento `start_process`), per questa run. */
   startProcess?: (req: { command: string; cwd: string }) => Promise<ProcessResponse>;
+  /** Limiti d'uso dell'abbonamento letti nei turni dell'agente. */
+  onLimits?: (l: LimitsReading) => void;
 }
 
 /** Host reale: comandi locali, file system e agente (CLI). */
@@ -80,6 +82,7 @@ export function createNodeHost(opts: NodeHostOptions): Host {
         exclude: opts.exclude,
         signal: req.signal,
         onActivity: req.onActivity,
+        onLimits: opts.onLimits,
         ...(permissions && {
           permissions: (dir: string, token?: string) => permissions(req, dir, token, startProcess),
         }),

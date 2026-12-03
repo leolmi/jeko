@@ -5,10 +5,61 @@ import {
   claudeArgs,
   parseActivity,
   parseInit,
+  parseLimits,
   parseStream,
   settingsWithPlugins,
   toolDetail,
 } from './cli.js';
+
+describe('limiti d’uso di claude', () => {
+  it('legge le finestre di rate_limit_event', () => {
+    const line = JSON.stringify({
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed',
+        resetsAt: 1796154600,
+        rateLimitType: 'five_hour',
+        overageStatus: 'rejected',
+        unifiedWindows: {
+          five_hour: { utilization: 0.34, resetsAt: 1796154600, status: 'allowed' },
+          seven_day: { utilization: 0.12, resetsAt: 1796317200, status: 'allowed' },
+        },
+      },
+    });
+    expect(parseLimits(line)).toEqual({
+      windows: [
+        {
+          id: 'five_hour',
+          utilization: 0.34,
+          resetsAt: new Date(1796154600 * 1000).toISOString(),
+          status: 'allowed',
+        },
+        {
+          id: 'seven_day',
+          utilization: 0.12,
+          resetsAt: new Date(1796317200 * 1000).toISOString(),
+          status: 'allowed',
+        },
+      ],
+      overage: 'rejected',
+    });
+  });
+
+  it('senza unifiedWindows usa la finestra principale; ignora le altre righe', () => {
+    const line = JSON.stringify({
+      type: 'rate_limit_event',
+      rate_limit_info: { rateLimitType: 'seven_day', utilization: 0.9, status: 'allowed_warning' },
+    });
+    expect(parseLimits(line)?.windows).toEqual([
+      { id: 'seven_day', utilization: 0.9, status: 'allowed_warning' },
+    ]);
+    expect(
+      parseLimits(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: {} })),
+    ).toBeNull();
+    expect(parseLimits('{"type":"assistant"}')).toBeNull();
+    expect(parseLimits('{rotta')).toBeNull();
+  });
+});
 
 describe('claude', () => {
   it('costruisce gli argomenti del turno', () => {

@@ -16,6 +16,7 @@ import {
   type OpenTarget,
   type ServerToRunner,
   type TaskProcess,
+  type UsageLimits,
 } from '@jeko/shared';
 import { runWorkflow, type Host } from './engine/engine.js';
 import type { Assistant, ContextProbe } from './agents/driver.js';
@@ -27,7 +28,11 @@ import type { LinkSocket } from './link.js';
 
 /** La parte dell'host che passa dal server: domande, approvazioni, revisioni ed eventi. */
 export type RemoteIo = Pick<Host, 'ask' | 'approve' | 'review' | 'emit'>;
-export type HostFactory = (io: RemoteIo, start: RunStart, ctx: { runDir: string }) => Host;
+export type HostFactory = (
+  io: RemoteIo,
+  start: RunStart,
+  ctx: { runDir: string; reportLimits: (l: UsageLimits) => void },
+) => Host;
 
 export interface ClientOptions {
   /** Apre una connessione verso il server (nello stesso processo: `linkPair`). */
@@ -149,6 +154,7 @@ export class RunnerClient {
       for (const s of this.sessions.values())
         for (const p of s.pending.values()) this.raw(p.message);
       this.raw({ type: 'ready' });
+      if (this.limits) this.raw({ type: 'limits', limits: this.limits });
       this.sendChecks();
     });
 
@@ -170,6 +176,20 @@ export class RunnerClient {
       },
       (e: unknown) => this.log.warn('verifiche non riuscite', e),
     );
+  }
+
+  /** Ultimi limiti d'uso mandati (o da mandare alla riconnessione). */
+  private limits: UsageLimits | null = null;
+
+  /** Manda i limiti d'uso al server, solo se cambiati rispetto agli ultimi. */
+  private reportLimits(l: UsageLimits): void {
+    const same =
+      this.limits?.agent === l.agent &&
+      this.limits.overage === l.overage &&
+      JSON.stringify(this.limits.windows) === JSON.stringify(l.windows);
+    if (same) return;
+    this.limits = l;
+    if (this.open) this.raw({ type: 'limits', limits: l });
   }
 
   private get open(): boolean {
@@ -445,7 +465,10 @@ export class RunnerClient {
 
     let host: Host;
     try {
-      host = this.opts.makeHost(io, start, { runDir: this.journals.runDir(start.runId) });
+      host = this.opts.makeHost(io, start, {
+        runDir: this.journals.runDir(start.runId),
+        reportLimits: (l) => this.reportLimits(l),
+      });
     } catch (e) {
       // Es. l'agente della run non c'è più: la run fallisce invece di restare in corso.
       const reason = e instanceof Error ? e.message : String(e);

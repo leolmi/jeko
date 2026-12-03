@@ -1,7 +1,7 @@
 import type { AgentUsage, ContextExclusions, ContextInventory } from '@jeko/shared';
 import type { ToolCall } from '../../engine/policy.js';
 import { START_PROCESS_TOOL } from '../../permissions/protocol.js';
-import type { Activity, TurnOutput } from '../driver.js';
+import type { Activity, LimitsReading, TurnOutput } from '../driver.js';
 
 export interface TurnInput {
   prompt: string;
@@ -183,6 +183,55 @@ export function parseUsage(msg: Record<string, unknown>): AgentUsage | null {
     cacheWriteTokens: num(t['cache_creation_input_tokens']),
     ...(typeof cost === 'number' && cost >= 0 && { costUsd: cost }),
     turns: 1,
+  };
+}
+
+/** Secondi Unix (come li dà claude) in data ISO; undefined se non è un numero valido. */
+const isoFromSeconds = (v: unknown) =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0
+    ? new Date(v * 1000).toISOString()
+    : undefined;
+
+/**
+ * Limiti d'uso dell'abbonamento da una riga `rate_limit_event` dello stream-json; null se la
+ * riga non lo è. Le finestre vengono da `unifiedWindows` (5 ore, 7 giorni, per modello…) o,
+ * in mancanza, dalla sola finestra principale.
+ */
+export function parseLimits(line: string): LimitsReading | null {
+  let msg: Record<string, unknown>;
+  try {
+    msg = JSON.parse(line) as typeof msg;
+  } catch {
+    return null;
+  }
+  if (msg['type'] !== 'rate_limit_event') return null;
+  const info = msg['rate_limit_info'];
+  if (!info || typeof info !== 'object') return null;
+  const i = info as Record<string, unknown>;
+  const window = (id: string, w: Record<string, unknown>) => {
+    if (typeof w['utilization'] !== 'number' || !Number.isFinite(w['utilization'])) return null;
+    const resetsAt = isoFromSeconds(w['resetsAt']);
+    return {
+      id,
+      utilization: Math.max(0, w['utilization']),
+      ...(resetsAt && { resetsAt }),
+      ...(typeof w['status'] === 'string' && { status: w['status'] }),
+    };
+  };
+  const unified = i['unifiedWindows'];
+  const windows = (
+    unified && typeof unified === 'object'
+      ? Object.entries(unified as Record<string, unknown>).map(([id, w]) =>
+          w && typeof w === 'object' ? window(id, w as Record<string, unknown>) : null,
+        )
+      : typeof i['rateLimitType'] === 'string'
+        ? [window(i['rateLimitType'], i)]
+        : []
+  ).filter((w) => w !== null);
+  if (!windows.length) return null;
+  return {
+    windows,
+    ...(typeof i['overageStatus'] === 'string' && { overage: i['overageStatus'] }),
   };
 }
 

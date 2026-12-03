@@ -1,4 +1,10 @@
-import type { AgentUsage, Check, ContextExclusions, ContextInventory } from '@jeko/shared';
+import type {
+  AgentUsage,
+  Check,
+  ContextExclusions,
+  ContextInventory,
+  UsageLimits,
+} from '@jeko/shared';
 import type { ToolCall } from '../engine/policy.js';
 import type { PermissionBridge } from '../permissions/bridge.js';
 import type { ApprovalEndpoint } from '../permissions/endpoint.js';
@@ -16,6 +22,9 @@ export interface TurnOutput {
 /** Cosa sta facendo l'agente in un turno: testo scritto o strumento usato. */
 export type Activity =
   { kind: 'text'; text: string } | { kind: 'tool'; tool: string; text: string };
+
+/** Limiti d'uso dell'abbonamento letti da una riga dell'uscita (agente e ora li aggiunge Jeko). */
+export type LimitsReading = Omit<UsageLimits, 'agent' | 'at'>;
 
 /** Risposta testuale dell'agente a un prompt, senza strumenti né progetto. */
 export type Assistant = (prompt: string) => Promise<string>;
@@ -99,6 +108,8 @@ export interface AgentDriver {
   parseStream(text: string): TurnOutput | null;
   /** Attività contenute in una riga completa dell'uscita. */
   parseActivity(line: string): Activity[];
+  /** Limiti d'uso dell'abbonamento contenuti in una riga completa dell'uscita, se l'agente li dà. */
+  parseLimits?(line: string): LimitsReading | null;
   /** Sessione scelta dall'agente, letta da un'uscita anche parziale (se `ownSessionId` è false). */
   sessionOf?(text: string): string | null;
   /** Richiesta da mandare all'agente (es. con la nota sul turno, se non ha un prompt di sistema). */

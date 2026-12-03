@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ContextExclusions } from '@jeko/shared';
-import type { Activity, AgentDriver, TurnOutput, TurnPermissions } from './agents/driver.js';
+import type {
+  Activity,
+  AgentDriver,
+  LimitsReading,
+  TurnOutput,
+  TurnPermissions,
+} from './agents/driver.js';
 import { writeAtomic } from './journal.js';
 import { killTree, processAlive, sameProcess } from './process.js';
 import { spawnArgv } from './spawn.js';
@@ -33,6 +39,8 @@ export interface DurableTurnOptions {
   signal?: AbortSignal | undefined;
   /** Avanzamento del turno (testo e strumenti), letto dall'uscita mentre l'agente lavora. */
   onActivity?: ((a: Activity) => void) | undefined;
+  /** Limiti d'uso dell'abbonamento, letti dall'uscita mentre l'agente lavora. */
+  onLimits?: ((l: LimitsReading) => void) | undefined;
   pollMs?: number;
   /**
    * Attesa dopo il risultato prima di chiudere l'agente: con task in background (server,
@@ -263,18 +271,22 @@ function waitPid(pid: number, o: DurableTurnOptions, tick: () => boolean): Promi
   });
 }
 
-/** Legge le righe nuove e complete dell'uscita di un avvio e ne segnala le attività. */
+/** Legge le righe nuove e complete dell'uscita di un avvio e ne segnala attività e limiti. */
 function pumpActivity(o: DurableTurnOptions, meta: TurnMeta, n: number): void {
-  if (!o.onActivity) return;
+  if (!o.onActivity && !o.onLimits) return;
   const file = files(o.dir, n).out;
   if (!existsSync(file)) return;
   const start = meta.seen?.n === n ? meta.seen.bytes : 0;
   const buf = readFileSync(file).subarray(start);
   const end = buf.lastIndexOf(0x0a);
   if (end < 0) return;
+  let limits: LimitsReading | null = null;
   for (const line of buf.subarray(0, end).toString('utf8').split('\n')) {
-    for (const a of o.agent.parseActivity(line)) o.onActivity(a);
+    if (o.onActivity) for (const a of o.agent.parseActivity(line)) o.onActivity(a);
+    if (o.onLimits) limits = o.agent.parseLimits?.(line) ?? limits;
   }
+  // Solo gli ultimi: quelli prima sono già superati.
+  if (limits) o.onLimits?.(limits);
   meta.seen = { n, bytes: start + end + 1 };
   save(o.dir, meta);
 }

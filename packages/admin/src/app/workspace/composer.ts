@@ -59,7 +59,7 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
         [disabled]="!project()?.path"
         [value]="draft()"
         (input)="setDraft($any($event.target).value)"
-        (keydown.control.enter)="submit()"
+        (keydown.enter)="onEnter($any($event))"
       ></textarea>
       <div class="flex flex-wrap items-center gap-3 px-3 pt-1 pb-1.5">
         <!-- Continuando un task, modalità, workflow e modello sono quelli del task: si vedono soltanto. -->
@@ -212,6 +212,20 @@ export class TaskComposer {
     this.projects.setDraft(p.id, text);
     // Svuotata la chat, le note messe lì tornano da fare.
     if (!text.trim()) this.notes.dropPending(p.id);
+  }
+
+  /** Invio manda il messaggio; Ctrl+Invio (o Maiusc+Invio) va a capo. */
+  protected onEnter(e: KeyboardEvent): void {
+    if (e.isComposing || e.altKey || e.metaKey) return;
+    if (e.shiftKey) return; // a capo del textarea
+    e.preventDefault();
+    if (!e.ctrlKey) {
+      this.submit();
+      return;
+    }
+    const area = e.target as HTMLTextAreaElement;
+    area.setRangeText('\n', area.selectionStart, area.selectionEnd, 'end');
+    this.setDraft(area.value);
   }
 
   protected submit(): void {

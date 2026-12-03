@@ -23,6 +23,7 @@ import {
 import type { ProjectStore } from '../projects/store.js';
 import type { ClaudeModelStore } from '../settings/claude-models.js';
 import type { UserSettingsStore } from '../settings/store.js';
+import type { UsageLimitsStore } from '../settings/usage-limits.js';
 import type { WorkflowStore } from '../workflows/store.js';
 import type { RunLaunch, RunStore } from './store.js';
 
@@ -79,6 +80,7 @@ export class RunnerHub {
     private readonly projects: ProjectStore,
     private readonly log: FastifyBaseLogger,
     private readonly models: ClaudeModelStore,
+    private readonly limits: UsageLimitsStore,
   ) {}
 
   get connected(): boolean {
@@ -233,6 +235,7 @@ export class RunnerHub {
       ...(this.runner && { runnerId: this.runner.runnerId }),
     });
     this.sendTo(socket, { type: 'claude.models', models: this.models.get() });
+    this.sendTo(socket, { type: 'limits', limits: this.limits.get() });
   }
 
   // ---------- azioni dall'API ----------
@@ -299,6 +302,10 @@ export class RunnerHub {
         return this.onPrompt(msg);
       case 'checks':
         this.checks = { list: msg.checks, at: new Date().toISOString() };
+        return;
+      case 'limits':
+        this.limits.set(msg.limits);
+        this.broadcast({ type: 'limits', limits: msg.limits });
         return;
       case 'folder.picked':
         return this.settle(msg.requestId, msg.error ? new Error(msg.error) : msg.path);

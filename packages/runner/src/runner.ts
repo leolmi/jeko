@@ -71,7 +71,7 @@ export async function startRunner(opts: {
       agent = resolveAgent(agents);
       return true;
     },
-    makeHost: (io, start, { runDir }) => {
+    makeHost: (io, start, { runDir, reportLimits }) => {
       const driver = start.agentId
         ? runAgent(start.agentId, start.settings?.agents)
         : resolveAgent(start.settings?.agents);
@@ -82,6 +82,7 @@ export async function startRunner(opts: {
         ...(permissions && { permissions }),
         startProcess: (p) => processes.start(start.runId, p),
         turnsDir: join(runDir, 'turns'),
+        onLimits: (l) => reportLimits({ agent: driver.id, ...l, at: new Date().toISOString() }),
         ...(start.cwd !== undefined && { cwd: start.cwd }),
         ...(start.exclude && { exclude: start.exclude }),
       });

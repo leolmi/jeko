@@ -11,6 +11,7 @@ import {
   UserSettingsSchema,
   type Project,
 } from './contract.js';
+import { UsageLimitsSchema, type UsageLimits } from './limits.js';
 import { StepMarkSchema, type StepMark } from './workflow/path.js';
 import { AgentChoiceSchema } from './workflow/schema.js';
 import { AgentUsageSchema, RunEventSchema, RunStateSchema } from './workflow/run.js';
@@ -206,6 +207,8 @@ export const RunnerToServerSchema = Type.Union([
     promptId: Id,
     prompt: PromptSchema,
   }),
+  /** Limiti d'uso dell'abbonamento, letti dall'uscita di un turno dell'agente. */
+  Type.Object({ type: Type.Literal('limits'), limits: UsageLimitsSchema }),
 ]);
 export type RunnerToServer = Static<typeof RunnerToServerSchema>;
 
@@ -520,6 +523,8 @@ export type AdminMessage =
   | { type: 'runs.removed'; ids: string[] }
   /** Modelli predefiniti di claude visti nei task: per cartella e l'ultimo in assoluto. */
   | { type: 'claude.models'; models: ClaudeModels }
+  /** Ultimi limiti d'uso dell'abbonamento (null se non ancora noti). */
+  | { type: 'limits'; limits: UsageLimits | null }
   /** Accesso remoto cambiato: dispositivi o collegamento col relay. */
   | { type: 'remote' };
 

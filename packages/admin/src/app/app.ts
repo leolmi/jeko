@@ -10,6 +10,8 @@ import { Runs } from './core/runs';
 import { Settings } from './core/settings';
 import { Setup } from './core/setup';
 import { Theme } from './core/theme';
+import { UsageLimitsView } from './core/usage-limits';
+import { limitColor, percent } from './ui/limits';
 import { UpdatePrompt } from './settings/update-prompt';
 import { Splash } from './setup/splash';
 import { Wizard } from './setup/wizard';
@@ -36,7 +38,7 @@ const SPLASH_MS = 600;
       @default {
         <div class="flex h-screen flex-col">
           <header
-            class="flex h-14 shrink-0 items-center gap-6 border-b border-line bg-surface px-4"
+            class="relative flex h-14 shrink-0 items-center gap-6 border-b border-line bg-surface px-4"
           >
             <a routerLink="/" class="flex items-baseline gap-1.5">
               <span class="font-mono text-lg font-semibold tracking-tight">jeko</span>
@@ -45,6 +47,27 @@ const SPLASH_MS = 600;
               }
               <span class="hidden text-xs text-faint sm:inline">{{ i18n.t('app.tagline') }}</span>
             </a>
+            <!-- Limiti d'uso dell'abbonamento, al centro: la finestra più piena, da verde a rosso. -->
+            @if (limits.peak(); as p) {
+              <a
+                routerLink="/opzioni"
+                class="absolute left-1/2 block -translate-x-1/2 py-2"
+                role="meter"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                [attr.aria-valuenow]="pct(p.utilization)"
+                [attr.aria-label]="limits.tip()"
+                [title]="limits.tip()"
+              >
+                <span class="block h-3 w-32 overflow-hidden rounded-full bg-subtle">
+                  <span
+                    class="block h-full rounded-full transition-[width]"
+                    [style.width.%]="pct(p.utilization)"
+                    [style.background-color]="color(p.utilization)"
+                  ></span>
+                </span>
+              </a>
+            }
             <span class="ml-auto flex items-center gap-2 text-xs text-muted" aria-live="polite">
               <span
                 class="size-2 rounded-full"
@@ -129,6 +152,9 @@ export class App {
   protected readonly setup = inject(Setup);
   private readonly runs = inject(Runs);
   protected readonly notes = inject(Notes);
+  protected readonly limits = inject(UsageLimitsView);
+  protected readonly pct = percent;
+  protected readonly color = limitColor;
   private readonly minDelay = signal(true);
   protected readonly phase = computed(() => {
     const s = this.setup.status();

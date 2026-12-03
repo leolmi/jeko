@@ -1,5 +1,5 @@
 import { Injectable, signal } from '@angular/core';
-import type { AdminMessage } from '@jeko/shared';
+import type { AdminMessage, UsageLimits } from '@jeko/shared';
 
 type Listener = (msg: AdminMessage) => void;
 
@@ -12,6 +12,8 @@ export class Realtime {
   /** Socket col server aperto. */
   readonly online = signal(false);
   readonly runner = signal<{ connected: boolean; runnerId?: string }>({ connected: false });
+  /** Ultimi limiti d'uso dell'abbonamento visti nei turni (restano anche offline). */
+  readonly limits = signal<UsageLimits | null>(null);
 
   private readonly listeners = new Set<Listener>();
   private readonly reconnects = new Set<() => void>();
@@ -55,6 +57,7 @@ export class Realtime {
           connected: msg.connected,
           ...(msg.runnerId !== undefined && { runnerId: msg.runnerId }),
         });
+      if (msg.type === 'limits') this.limits.set(msg.limits);
       for (const fn of this.listeners) fn(msg);
     };
     ws.onclose = () => {

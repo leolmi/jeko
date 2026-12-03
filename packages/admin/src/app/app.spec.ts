@@ -38,6 +38,7 @@ async function render(s: SetupStatus | null) {
           start: () => undefined,
           online: signal(true),
           runner: signal({ connected: false }),
+          limits: signal(null),
           on: () => () => undefined,
           onReconnect: () => () => undefined,
         },

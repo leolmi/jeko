@@ -25,6 +25,7 @@ import { RemoteStore } from './remote/store.js';
 import { RunnerHub } from './runs/hub.js';
 import { RunStore } from './runs/store.js';
 import { ClaudeModelStore } from './settings/claude-models.js';
+import { UsageLimitsStore } from './settings/usage-limits.js';
 import { UserSettingsStore } from './settings/store.js';
 import { VERSION } from './version.js';
 import { WorkflowStore } from './workflows/store.js';
@@ -83,7 +84,15 @@ export async function buildApp({
     await templates.seed(seed.templates);
   }
   const claudeModels = new ClaudeModelStore(settingsFile);
-  const hub = new RunnerHub(runs, workflows, settings, projects, app.log, claudeModels);
+  const hub = new RunnerHub(
+    runs,
+    workflows,
+    settings,
+    projects,
+    app.log,
+    claudeModels,
+    new UsageLimitsStore(settingsFile),
+  );
 
   // La pagina d'avvio dell'app (servita da Neutralino) aspetta il servizio leggendo qui.
   app.get('/api/health', { schema: { response: { 200: HealthSchema } } }, async (_req, reply) => {

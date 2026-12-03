@@ -10,6 +10,7 @@ import {
   claudeArgs,
   claudeToolCall,
   parseActivity,
+  parseLimits,
   parseStream,
   settingsWithPlugins,
 } from './cli.js';
@@ -96,6 +97,7 @@ export function claudeDriver(command: string[] = claudeCommand()): AgentDriver {
     },
     parseStream,
     parseActivity,
+    parseLimits,
     toolCall: claudeToolCall,
     permissions: createPermissionBridge,
     assist: claudeAssistant(command),
