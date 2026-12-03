@@ -53,8 +53,11 @@ const PANEL = 'rounded-xl border border-line bg-surface p-1 shadow-xl';
       [disabled]="disabled()"
       (click)="toggle()"
     >
-      <span class="shrink-0 rounded-md p-1" [class]="toneOf(current()).active">
-        <jk-icon [name]="toneOf(current()).icon" [size]="14" />
+      <span
+        class="flex size-6 shrink-0 items-center justify-center rounded-md"
+        [class]="toneOf(current()).active"
+      >
+        <jk-icon [name]="toneOf(current()).icon" [size]="16" />
       </span>
       <span class="shrink-0 font-medium">{{ current()?.label ?? '…' }}</span>
       @if (current()?.description; as d) {
@@ -82,8 +85,11 @@ const PANEL = 'rounded-xl border border-line bg-surface p-1 shadow-xl';
               [class]="ITEM"
               (click)="pick(o.value)"
             >
-              <span class="mt-0.5 shrink-0 rounded-md p-1" [class]="toneOf(o).active">
-                <jk-icon [name]="toneOf(o).icon" [size]="14" />
+              <span
+                class="flex size-7 shrink-0 items-center justify-center rounded-md"
+                [class]="toneOf(o).active"
+              >
+                <jk-icon [name]="toneOf(o).icon" [size]="16" />
               </span>
               <span class="min-w-0 flex-1">
                 <span class="flex items-center gap-1.5">
