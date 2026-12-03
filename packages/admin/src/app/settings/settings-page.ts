@@ -8,11 +8,20 @@ import { AgentSettings } from './agent-settings';
 import { FormatSettings } from './format-settings';
 import { LimitsSettings } from './limits-settings';
 import { RemoteSettings } from './remote-settings';
+import { SessionSettings } from './session-settings';
 
 /** Pagina Opzioni: le opzioni dell'utente, modificabili in ogni momento. */
 @Component({
   selector: 'jk-settings-page',
-  imports: [UserSettings, AgentSettings, LimitsSettings, FormatSettings, RemoteSettings, Icon],
+  imports: [
+    UserSettings,
+    AgentSettings,
+    SessionSettings,
+    LimitsSettings,
+    FormatSettings,
+    RemoteSettings,
+    Icon,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full overflow-y-auto' },
   template: `
@@ -22,6 +31,8 @@ import { RemoteSettings } from './remote-settings';
       <div class="mt-8"><jk-user-settings /></div>
 
       <jk-agent-settings class="mt-8" />
+
+      <jk-session-settings class="mt-4" />
 
       <jk-limits-settings class="mt-4" />
 

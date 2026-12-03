@@ -110,7 +110,7 @@ export async function buildApp({
   // Copie di bozze mai inviate, abbandonate da tempo: via all'avvio.
   const pruned = attachments.prune();
   if (pruned) app.log.info(`allegati abbandonati tolti: ${pruned}`);
-  await app.register(runRoutes, { runs, workflows, projects, hub, attachments });
+  await app.register(runRoutes, { runs, workflows, projects, hub, attachments, settings });
   await app.register(statsRoutes, { runs, projects });
   await app.register(setupRoutes, { settings: settingsFile, workflows, hub, version: VERSION });
   await app.register(settingsRoutes, { settings, hub });

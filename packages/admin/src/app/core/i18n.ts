@@ -429,6 +429,9 @@ const it = {
   'settings.save': 'Salva',
   'settings.saved': 'Salvato',
   'settings.error': 'Non è stato possibile leggere o salvare le opzioni.',
+  'settings.externalSessions': 'Apri le sessioni dei task in un programma esterno',
+  'settings.externalSessions.hint':
+    'Nel menu “Apri con” dei task a richiesta libera compaiono i terminali e gli IDE con cui riprendere la sessione dell’agente fuori da Jeko. Intanto il task resta in pausa.',
 
   'path.steps': 'Passi: {n} di {total}',
   'path.turns': 'Turni: {n}',
@@ -998,6 +1001,9 @@ const en: Record<I18nKey, string> = {
   'settings.save': 'Save',
   'settings.saved': 'Saved',
   'settings.error': 'Could not read or save the options.',
+  'settings.externalSessions': 'Open task sessions in an external program',
+  'settings.externalSessions.hint':
+    'The “Open with” menu of free-request tasks lists the terminals and IDEs that can resume the agent session outside Jeko. Meanwhile the task is paused.',
 
   'path.steps': 'Steps: {n} of {total}',
   'path.turns': 'Turns: {n}',

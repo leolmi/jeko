@@ -276,6 +276,8 @@ export const UserSettingsSchema = Type.Object(
     formats: Type.Optional(FormatsSchema),
     lang: Type.Optional(LangSchema),
     agents: Type.Optional(AgentsSettingsSchema),
+    /** Sessioni dei task diretti riapribili in un programma esterno (terminale, IDE); assente = no. */
+    externalSessions: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

@@ -335,6 +335,14 @@ describe('server', () => {
     await runs.addPrompt(id, p, follow);
     // Senza sessione né runner non c'è niente da aprire.
     expect((await app.inject(`/api/runs/${id}/session/targets`)).json()).toEqual([]);
+    // Spento nelle opzioni, come è di serie: la sessione non si apre fuori.
+    const opened = await app.inject({
+      method: 'POST',
+      url: `/api/runs/${id}/session/open`,
+      payload: { target: 'session-terminal' },
+    });
+    expect(opened.statusCode).toBe(409);
+    expect((opened.json() as { message: string }).message).toMatch(/opzioni/);
 
     const at = new Date().toISOString();
     await hub.setExternal(id, { target: 'session-terminal', label: 'Terminale', at });

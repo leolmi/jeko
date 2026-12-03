@@ -20,6 +20,7 @@ import type { AttachmentStore } from '../attachments/store.js';
 import type { ProjectStore } from '../projects/store.js';
 import type { RunnerHub } from '../runs/hub.js';
 import type { RunStore } from '../runs/store.js';
+import type { UserSettingsStore } from '../settings/store.js';
 import type { WorkflowStore } from '../workflows/store.js';
 import { sendAttachment } from './attachments.js';
 
@@ -34,7 +35,8 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
   projects: ProjectStore;
   hub: RunnerHub;
   attachments: AttachmentStore;
-}> = async (app, { runs, workflows, projects, hub, attachments }) => {
+  settings: UserSettingsStore;
+}> = async (app, { runs, workflows, projects, hub, attachments, settings }) => {
   /** Le copie passano nella cartella del task, che le tiene (e le cancella) con sé. */
   const adopt = (runId: string, list: Attachment[]) =>
     attachments.move(list, runs.attachmentsDir(runId));
@@ -234,6 +236,9 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
    * Sessione di un task diretto che si può aprire fuori da Jeko: in attesa del messaggio
    * seguente (Jeko non la sta usando) o chiuso. Null se non lo è.
    */
+  /** Riaprire le sessioni fuori da Jeko è acceso nelle opzioni (di serie è spento). */
+  const externalAllowed = async () => !!(await settings.get()).externalSessions;
+
   const externalSession = async (id: string) => {
     const s = await runs.session(id);
     if (!s?.direct || !s.sessionId || !s.agentId || !s.cwd) return null;
@@ -257,6 +262,7 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
     { schema: { params: RunParams, response: { 200: Type.Array(OpenTargetSchema), ...errors } } },
     async (req, reply) => {
       if (!(await runs.get(req.params.id))) return reply.callNotFound();
+      if (!(await externalAllowed())) return [];
       const s = await externalSession(req.params.id);
       if (!s) return [];
       try {
@@ -279,6 +285,10 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
     },
     async (req, reply) => {
       if (!(await runs.get(req.params.id))) return reply.callNotFound();
+      if (!(await externalAllowed()))
+        return reply
+          .code(409)
+          .send({ message: 'Aprire le sessioni fuori da Jeko è spento nelle opzioni' });
       const s = await externalSession(req.params.id);
       if (!s)
         return reply.code(409).send({ message: 'La sessione è in uso da Jeko o non c’è ancora' });

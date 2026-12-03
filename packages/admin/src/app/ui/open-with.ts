@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import type { OpenProject, OpenTarget } from '@jeko/shared';
 import { I18n } from '../core/i18n';
 import { OpenTargets } from '../core/open-targets';
+import { Settings } from '../core/settings';
 import { Icon } from './icon';
 import { Menu, MENU_ITEM } from './menu';
 
@@ -63,6 +64,7 @@ export class OpenWith {
   protected readonly i18n = inject(I18n);
   protected readonly targets = inject(OpenTargets);
   private readonly http = inject(HttpClient);
+  private readonly settings = inject(Settings);
   readonly projectId = input.required<string>();
   /** Task la cui sessione si può riaprire fuori da Jeko (in attesa di un messaggio o chiuso). */
   readonly runId = input<string | null>(null);
@@ -83,7 +85,8 @@ export class OpenWith {
   protected load(): void {
     this.targets.load();
     const id = this.runId();
-    if (!id) return this.sessions.set([]);
+    // Riaprire le sessioni fuori da Jeko è un'opzione, spenta di serie.
+    if (!id || !this.settings.value()?.externalSessions) return this.sessions.set([]);
     this.http.get<OpenTarget[]>(`/api/runs/${id}/session/targets`).subscribe({
       next: (list) => this.sessions.set(this.runId() === id ? list : []),
       error: () => this.sessions.set([]),
