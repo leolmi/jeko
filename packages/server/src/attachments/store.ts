@@ -1,8 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, isAbsolute, join, normalize } from 'node:path';
 import type { Attachment } from '@jeko/shared';
 import { readJson, writeJson } from '../data/files.js';
+
+/** Dopo quanto una copia mai inviata si considera abbandonata (30 giorni). */
+export const ABANDONED_MS = 30 * 24 * 60 * 60 * 1000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Nomi riservati di Windows: non si possono usare come nome di file. */
@@ -33,6 +44,27 @@ export class AttachmentStore {
 
   constructor(dataDir: string) {
     this.dir = join(dataDir, 'attachments');
+  }
+
+  /**
+   * Toglie le copie mai inviate più vecchie di `maxAgeMs` (bozze abbandonate): quelle inviate
+   * sono già nella cartella del loro task. Restituisce quante ne ha tolte.
+   */
+  prune(maxAgeMs = ABANDONED_MS, now = Date.now()): number {
+    if (!existsSync(this.dir)) return 0;
+    let removed = 0;
+    for (const d of readdirSync(this.dir, { withFileTypes: true })) {
+      if (!d.isDirectory() || !UUID.test(d.name)) continue;
+      const folder = join(this.dir, d.name);
+      try {
+        if (now - statSync(folder).mtimeMs <= maxAgeMs) continue;
+        rmSync(folder, { recursive: true, force: true });
+        removed++;
+      } catch {
+        /* in uso o già tolta: ci si riprova al prossimo avvio */
+      }
+    }
+    return removed;
   }
 
   add(name: string, content: Buffer, mime?: string): Attachment {
