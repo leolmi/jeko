@@ -13,7 +13,7 @@ describe('renderMarkdown', () => {
 
   it('blocco di codice con il testo così com’è', () => {
     expect(renderMarkdown('```ts\nconst a = 1 < 2;\n**no**\n```')).toBe(
-      '<pre><code>const a = 1 &lt; 2;\n**no**</code></pre>',
+      '<div class="jk-md-code"><pre><code>const a = 1 &lt; 2;\n**no**</code></pre></div>',
     );
   });
 

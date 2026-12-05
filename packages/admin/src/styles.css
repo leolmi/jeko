@@ -120,6 +120,15 @@
   .jk-md pre {
     @apply overflow-x-auto rounded-lg bg-subtle p-3 font-mono text-xs leading-relaxed;
   }
+  .jk-md .jk-md-code {
+    @apply relative;
+  }
+  .jk-md .jk-md-code pre {
+    @apply pr-10;
+  }
+  .jk-md .jk-md-copy {
+    @apply absolute top-1.5 right-1.5 bg-subtle text-muted hover:text-fg;
+  }
   .jk-md pre code {
     @apply bg-transparent p-0 text-[1em];
   }

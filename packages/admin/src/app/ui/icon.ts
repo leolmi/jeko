@@ -76,6 +76,9 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
+/** Il tracciato di un'icona, per chi costruisce l'SVG a mano (es. dentro jk-md). */
+export const iconPath = (name: IconName): string => PATHS[name];
+
 @Component({
   selector: 'jk-icon',
   changeDetection: ChangeDetectionStrategy.OnPush,

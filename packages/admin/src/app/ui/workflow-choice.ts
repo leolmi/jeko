@@ -28,7 +28,7 @@ const ITEM =
 const PANEL = 'rounded-xl border border-line bg-surface p-1 shadow-xl';
 
 /**
- * Workflow del task in un pulsante con icona, nome e descrizione: il menu elenca le scelte,
+ * Workflow del task in un pulsante con icona e nome (la descrizione nel suggerimento): il menu elenca le scelte,
  * con quella predefinita del progetto (`preset`) segnata.
  */
 @Component({
@@ -59,10 +59,7 @@ const PANEL = 'rounded-xl border border-line bg-surface p-1 shadow-xl';
       >
         <jk-icon [name]="toneOf(current()).icon" [size]="16" />
       </span>
-      <span class="shrink-0 font-medium">{{ current()?.label ?? '…' }}</span>
-      @if (current()?.description; as d) {
-        <span class="hidden max-w-56 truncate text-faint xl:inline">{{ d }}</span>
-      }
+      <span class="min-w-0 truncate font-medium">{{ current()?.label ?? '…' }}</span>
       @if (!disabled()) {
         <jk-icon name="expand_more" [size]="14" class="shrink-0 text-faint" />
       }

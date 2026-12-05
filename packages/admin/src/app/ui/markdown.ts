@@ -63,7 +63,8 @@ function blocks(lines: string[], tight: boolean): string {
       i++;
       while (i < lines.length && !close.test(lines[i]!)) code.push(lines[i++]!);
       i++;
-      out.push(`<pre><code>${escape(code.join('\n'))}</code></pre>`);
+      // Il contenitore ospita il pulsante di copia (aggiunto da jk-md), fermo mentre il codice scorre.
+      out.push(`<div class="jk-md-code"><pre><code>${escape(code.join('\n'))}</code></pre></div>`);
       continue;
     }
     const heading = HEADING.exec(line);
