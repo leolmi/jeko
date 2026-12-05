@@ -99,6 +99,29 @@ const ROOT_KEY = 'chat';
             }
           </li>
         }
+        @if (queued(); as q) {
+          <!-- Messaggio in coda: parte da solo quando claude finisce il turno. -->
+          <li class="flex flex-col items-end gap-1">
+            <p
+              class="max-w-[85%] rounded-2xl rounded-br-md border border-dashed border-accent px-4 py-2.5 whitespace-pre-wrap"
+            >
+              {{ q.text }}
+            </p>
+            <div class="flex items-center gap-2 text-xs text-muted">
+              <jk-icon name="hourglass" [size]="14" class="text-faint" />
+              <span>{{ i18n.t('thread.queued') }}</span>
+              <button
+                type="button"
+                class="flex items-center gap-1 rounded-full px-2 py-1 hover:text-fg disabled:opacity-60"
+                [disabled]="unqueuing()"
+                (click)="unqueue()"
+              >
+                <jk-icon name="close" [size]="14" />
+                {{ i18n.t('thread.queued.remove') }}
+              </button>
+            </div>
+          </li>
+        }
         @if (working(); as w) {
           <li class="flex items-center gap-2 text-sm text-muted" aria-live="polite">
             <span class="size-2 animate-pulse rounded-full bg-amber-500"></span>
@@ -143,7 +166,6 @@ const ROOT_KEY = 'chat';
         class="block max-h-[40vh] w-full resize-none overflow-y-auto rounded-2xl border border-line bg-surface px-4 py-3 text-base leading-relaxed text-fg shadow-sm outline-none focus:border-faint disabled:opacity-60"
         [attr.aria-label]="i18n.t('chat.input')"
         [placeholder]="placeholder()"
-        [disabled]="!canWrite()"
         [ngModel]="draft()"
         (ngModelChange)="draft.set($event)"
         (input)="fit()"
@@ -215,16 +237,23 @@ export class EssentialChat {
     const list = workingPhrases(this.i18n.t('chat.working'));
     return list[Math.max(0, this.phrase()) % list.length];
   });
-  /** Si scrive a pagina vuota, a chat chiusa (ne parte una nuova) o quando si aspetta un testo. */
-  protected readonly canWrite = computed(() => {
-    if (this.sending()) return false;
+  /** Messaggio in coda nell'ultimo task: parte quando claude finisce il turno. */
+  protected readonly queued = computed(() => this.chain().at(-1)?.queued ?? null);
+  protected readonly unqueuing = signal(false);
+  /**
+   * Dove va il messaggio: una chat nuova (pagina vuota o chat chiusa), la risposta al testo che
+   * claude aspetta, altrimenti la coda del task al lavoro; null finché il task non è caricato.
+   */
+  private readonly target = computed(() => {
     const h = this.head();
-    if (!h || FINAL_STATUSES.includes(h.status)) return !this.chain().length || !!h;
-    return this.pending()?.prompt.kind === 'ask';
+    if (!h) return this.chain().length ? null : 'start';
+    if (FINAL_STATUSES.includes(h.status)) return 'start';
+    return this.pending()?.prompt.kind === 'ask' ? 'continue' : 'queue';
   });
   protected readonly placeholder = computed(() => {
     const h = this.head();
     if (h && FINAL_STATUSES.includes(h.status)) return this.i18n.t('chat.closed');
+    if (this.target() === 'queue') return this.i18n.t('chat.queue.placeholder');
     return this.i18n.t('chat.placeholder');
   });
 
@@ -282,6 +311,7 @@ export class EssentialChat {
     afterRenderEffect(() => {
       this.items();
       this.working();
+      this.queued();
       const el = this.scroller()?.nativeElement;
       el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     });
@@ -315,7 +345,8 @@ export class EssentialChat {
 
   private send(): void {
     const text = this.draft().trim();
-    if (!text || !this.canWrite()) return;
+    const target = this.target();
+    if (!text || !target || this.sending()) return;
     const h = this.head();
     const p = this.pending();
     const done = () => {
@@ -335,8 +366,13 @@ export class EssentialChat {
     this.draft.set('');
     const box = this.box()?.nativeElement;
     if (box) box.style.height = '';
-    if (h && p) {
+    if (target === 'continue' && h && p) {
       this.runs.continue(h.id, p.id, text).subscribe({ next: done, error: fail });
+      return;
+    }
+    // Claude è al lavoro: il messaggio aspetta in coda la fine del turno.
+    if (target === 'queue' && h) {
+      this.runs.enqueue(h.id, text).subscribe({ next: done, error: fail });
       return;
     }
     // Pagina vuota o chat chiusa: ne parte una nuova.
@@ -347,6 +383,24 @@ export class EssentialChat {
         done();
       },
       error: fail,
+    });
+  }
+
+  /** Toglie il messaggio in coda; se il riquadro è vuoto, il testo torna lì da correggere. */
+  protected unqueue(): void {
+    const run = this.chain().at(-1);
+    const text = run?.queued?.text;
+    if (!run || this.unqueuing()) return;
+    this.unqueuing.set(true);
+    this.runs.unqueue(run.id).subscribe({
+      next: () => {
+        this.unqueuing.set(false);
+        if (text && !this.draft().trim()) {
+          this.draft.set(text);
+          setTimeout(() => this.fit());
+        }
+      },
+      error: () => this.unqueuing.set(false),
     });
   }
 

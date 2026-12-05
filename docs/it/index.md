@@ -1,13 +1,13 @@
 ---
 layout: default
 title: Jeko
-description: Tool di SDLC locale e personale per Windows, che lavora con il tuo Agent
+description: Tool di SDLC locale e personale per Windows, Linux e macOS, che lavora con il tuo Agent
 lang: it
 ---
 
 [English](../) · **Italiano**
 
-Jeko è un'app desktop per Windows che gestisce i tuoi progetti e ci lavora sopra con il tuo **Agent** (oggi Claude Code), seguendo workflow di sviluppo che scegli tu. Tutto resta sul tuo computer: niente cloud, niente account.
+Jeko è un'app desktop per Windows, Linux e macOS (anteprima) che gestisce i tuoi progetti e ci lavora sopra con il tuo **Agent** (oggi Claude Code), seguendo workflow di sviluppo che scegli tu. Tutto resta sul tuo computer: niente cloud, niente account.
 
 [Scarica l'ultima versione](https://github.com/leolmi/jeko/releases/latest)
 
@@ -15,6 +15,7 @@ Jeko è un'app desktop per Windows che gestisce i tuoi progetti e ci lavora sopr
 
 ## Cosa fa
 
+- **Chat**: Jeko si apre qui. Dici cosa vuoi fare e l'Agent trova il progetto e avvia il task; puoi continuare a scrivere mentre lavora.
 - **Progetti**: l'elenco dei progetti seguiti, ognuno con il suo workflow, modello e impegno dell'Agent.
 - **Workflow**: passi di sviluppo in YAML (agenti, controlli, gate di approvazione), versionati.
 - **Run**: l'Agent lavora un turno alla volta; quando serve ti fa una domanda o si ferma a un gate e aspetta.
@@ -29,8 +30,12 @@ Jeko è un'app desktop per Windows che gestisce i tuoi progetti e ci lavora sopr
 ## Installazione
 
 1. Servono **Node ≥ 22**, **Git** e un **Agent** nel PATH (oggi Claude Code).
-2. Scarica lo zip dall'[ultima release](https://github.com/leolmi/jeko/releases/latest) ed estrailo in una cartella.
-3. Avvia `jeko.exe`. Non c'è nient'altro da installare.
+2. **Windows**: scarica lo zip dall'[ultima release](https://github.com/leolmi/jeko/releases/latest), estrailo in una cartella e avvia `jeko.exe`. Non c'è nient'altro da installare.
+3. **Linux e macOS (anteprima)**: lancia
+
+   ```sh
+   curl -fsSL https://github.com/leolmi/jeko/releases/latest/download/install.sh | sh
+   ```
 
 Le versioni successive arrivano da sole (Opzioni → Versione e aggiornamenti).
 
@@ -38,7 +43,7 @@ Le versioni successive arrivano da sole (Opzioni → Versione e aggiornamenti).
 
 ## Dati
 
-Stanno in `%LOCALAPPDATA%\jeko\data`. Per il backup basta copiare la cartella a Jeko chiuso.
+Stanno in `%LOCALAPPDATA%\jeko\data` su Windows, `~/.local/share/jeko/data` su Linux e `~/Library/Application Support/jeko/data` su macOS. Per il backup basta copiare la cartella a Jeko chiuso.
 
 ## Per sviluppatori
 
