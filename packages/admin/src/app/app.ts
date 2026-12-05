@@ -4,9 +4,8 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter, map } from 'rxjs';
 import { I18n, type I18nKey } from './core/i18n';
 import { Notes } from './core/notes';
-import { isOpen } from './core/projects';
+import { Projects } from './core/projects';
 import { Realtime } from './core/realtime';
-import { Runs } from './core/runs';
 import { Settings } from './core/settings';
 import { Setup } from './core/setup';
 import { Theme } from './core/theme';
@@ -150,7 +149,7 @@ export class App {
   protected readonly i18n = inject(I18n);
   protected readonly rt = inject(Realtime);
   protected readonly setup = inject(Setup);
-  private readonly runs = inject(Runs);
+  private readonly projects = inject(Projects);
   protected readonly notes = inject(Notes);
   protected readonly limits = inject(UsageLimitsView);
   protected readonly pct = percent;
@@ -177,10 +176,11 @@ export class App {
   ];
   /**
    * Il task aperto più importante, per il pallino sui progetti: uno che aspetta l'utente,
-   * altrimenti uno che lavora, altrimenti uno in coda.
+   * altrimenti uno che lavora, altrimenti uno in coda. Solo i task che la pagina dei progetti
+   * mostra: la chat essenziale fuori da un progetto, in attesa del messaggio seguente, no.
    */
   protected readonly activity = computed(() => {
-    const open = this.runs.list().filter(isOpen);
+    const open = [...this.projects.views().flatMap((p) => p.open), ...this.projects.creating()];
     for (const status of ['waiting', 'running', 'queued'] as const) {
       const run = open.find((r) => r.status === status);
       if (run) return { status, tone: runTone(run) };

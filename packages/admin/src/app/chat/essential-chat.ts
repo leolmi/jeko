@@ -40,12 +40,13 @@ const ROOT_KEY = 'chat';
     @if (chain().length) {
       <button
         type="button"
-        class="jk-btn-ghost absolute top-3 right-4 z-10 bg-bg/80"
+        class="absolute top-4 right-5 z-10 flex size-12 items-center justify-center rounded-full bg-accent text-accent-fg shadow-lg transition hover:scale-105 hover:shadow-xl disabled:opacity-60"
         [disabled]="resetting()"
+        [title]="i18n.t('chat.newIdea')"
+        [attr.aria-label]="i18n.t('chat.newIdea')"
         (click)="newIdea()"
       >
-        <jk-icon name="add" [size]="18" />
-        {{ i18n.t('chat.newIdea') }}
+        <jk-icon name="auto_mode" [size]="26" />
       </button>
     }
     <div #scroller class="min-h-0 flex-1 overflow-y-auto">
@@ -291,9 +292,13 @@ export class EssentialChat {
     });
   }
 
-  /** Nuova idea: chiude il task in corso (se lavora, dopo conferma) e torna alla pagina vuota. */
+  /**
+   * Nuova idea: chiude il task in corso e torna alla pagina vuota. Chiede conferma se il task
+   * lavora o è già su un progetto.
+   */
   protected newIdea(): void {
     const h = this.head();
+    const project = this.projects.of(this.chain().at(-1))?.name;
     const clear = () => {
       this.resetting.set(false);
       this.root.set(null);
@@ -302,12 +307,18 @@ export class EssentialChat {
     };
     if (!h || FINAL_STATUSES.includes(h.status)) return clear();
     const p = this.pending();
+    const idle = p?.prompt.kind === 'ask' && p.prompt.stepId === DIRECT_FOLLOW_UP;
+    if (project || !idle) {
+      const ask = project
+        ? this.i18n.t('chat.newIdea.confirmProject', { name: project })
+        : this.i18n.t('chat.newIdea.confirm');
+      if (!globalThis.confirm(ask)) return;
+    }
     this.resetting.set(true);
-    if (p?.prompt.kind === 'ask' && p.prompt.stepId === DIRECT_FOLLOW_UP) {
+    if (idle && p) {
       this.runs.continue(h.id, p.id, null).subscribe({ next: clear, error: clear });
       return;
     }
-    if (!globalThis.confirm(this.i18n.t('chat.newIdea.confirm'))) return this.resetting.set(false);
     this.http.post(`/api/runs/${h.id}/cancel`, {}).subscribe({ next: clear, error: clear });
   }
 }

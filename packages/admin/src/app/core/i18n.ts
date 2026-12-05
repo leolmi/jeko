@@ -17,6 +17,8 @@ const it = {
   'chat.queued': 'In attesa: nel progetto c’è già un task aperto',
   'chat.newIdea': 'Nuova idea',
   'chat.newIdea.confirm': 'Il task sta lavorando: interromperlo e iniziare una nuova idea?',
+  'chat.newIdea.confirmProject':
+    'C’è un task aperto su {name}: chiuderlo e iniziare una nuova idea?',
   'nav.projects': 'Progetti',
   'nav.workflows': 'Workflow',
   'nav.stats': 'Statistiche',
@@ -610,6 +612,7 @@ const en: Record<I18nKey, string> = {
   'chat.queued': 'Waiting: the project already has an open task',
   'chat.newIdea': 'New idea',
   'chat.newIdea.confirm': 'The task is working: stop it and start a new idea?',
+  'chat.newIdea.confirmProject': 'There is an open task on {name}: close it and start a new idea?',
   'nav.projects': 'Projects',
   'nav.workflows': 'Workflows',
   'nav.stats': 'Statistics',
