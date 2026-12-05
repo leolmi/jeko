@@ -8,16 +8,26 @@ import {
   APPROVAL_PATH,
   PROCESS_PATH,
   PROJECT_PATH,
+  UPDATE_PATH,
   type ApprovalRequest,
   type ApprovalResponse,
   type ClaudeDecision,
   type ProcessRequest,
   type ProjectRequest,
   type ProjectResponse,
+  type UpdateRequest,
+  type UpdateResponse,
 } from './protocol.js';
 
 /** Chat essenziale: passa il lavoro a un progetto (strumento `open_project`). */
 export type ProjectOpener = (req: ProjectRequest) => Promise<ProjectResponse>;
+
+/** Strumenti della chat essenziale, che passano dal server di Jeko. */
+export interface ChatTools {
+  openProject: ProjectOpener;
+  /** Controlla gli aggiornamenti di Jeko ed eventualmente li installa. */
+  update: (req: UpdateRequest) => Promise<UpdateResponse>;
+}
 
 /**
  * Decide una richiesta di permesso di claude (di solito: policy del workflow e, se serve,
@@ -36,7 +46,7 @@ interface Pending {
 interface Turn {
   authorize: Authorizer;
   startProcess: ProcessStarter | undefined;
-  openProject: ProjectOpener | undefined;
+  chat: ChatTools | undefined;
   requests: Map<string, Pending>;
 }
 
@@ -80,6 +90,11 @@ function isProjectRequest(v: unknown): v is ProjectRequest {
   );
 }
 
+function isUpdateRequest(v: unknown): v is UpdateRequest {
+  const r = v as Partial<UpdateRequest> | null;
+  return typeof r === 'object' && r !== null && typeof r.install === 'boolean';
+}
+
 function isProcessRequest(v: unknown): v is ProcessRequest {
   const r = v as Partial<ProcessRequest> | null;
   return (
@@ -111,7 +126,7 @@ export class ApprovalEndpoint {
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(JSON.stringify(body));
       };
-      const paths = [APPROVAL_PATH, PROCESS_PATH, PROJECT_PATH];
+      const paths = [APPROVAL_PATH, PROCESS_PATH, PROJECT_PATH, UPDATE_PATH];
       if (req.method !== 'POST' || !paths.includes(req.url ?? '')) return reply(404);
       const chunks: Buffer[] = [];
       let size = 0;
@@ -132,8 +147,17 @@ export class ApprovalEndpoint {
         if (req.url === PROJECT_PATH) {
           if (!isProjectRequest(body)) return reply(400);
           if (!turn) return reply(401);
-          if (!turn.openProject) return reply(501, { error: 'Disponibile solo nella chat' });
-          return void turn.openProject(body).then(
+          if (!turn.chat) return reply(501, { error: 'Disponibile solo nella chat' });
+          return void turn.chat.openProject(body).then(
+            (r) => reply(200, r),
+            (e: unknown) => reply(500, { error: e instanceof Error ? e.message : String(e) }),
+          );
+        }
+        if (req.url === UPDATE_PATH) {
+          if (!isUpdateRequest(body)) return reply(400);
+          if (!turn) return reply(401);
+          if (!turn.chat) return reply(501, { error: 'Disponibile solo nella chat' });
+          return void turn.chat.update(body).then(
             (r) => reply(200, r),
             (e: unknown) => reply(500, { error: e instanceof Error ? e.message : String(e) }),
           );
@@ -163,15 +187,15 @@ export class ApprovalEndpoint {
   /**
    * Registra un turno (con il suo token, se lo si riaggancia dopo un riavvio); `dispose` lo
    * toglie (le richieste successive ricevono 401). `startProcess` serve a `start_process`,
-   * `openProject` a `open_project` (chat essenziale).
+   * `chat` agli strumenti della chat essenziale.
    */
   register(
     authorize: Authorizer,
     token: string = randomUUID() + randomBytes(16).toString('hex'),
     startProcess?: ProcessStarter,
-    openProject?: ProjectOpener,
+    chat?: ChatTools,
   ): { token: string; dispose: () => void } {
-    this.turns.set(token, { authorize, startProcess, openProject, requests: new Map() });
+    this.turns.set(token, { authorize, startProcess, chat, requests: new Map() });
     return { token, dispose: () => this.turns.delete(token) };
   }
 

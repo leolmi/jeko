@@ -95,6 +95,12 @@ export async function buildApp({
     claudeModels,
     new UsageLimitsStore(settingsFile),
   );
+  if (control)
+    hub.useApp({
+      check: () => control.updater.check(),
+      install: () => control.updater.install(),
+      restart: () => control.restart(),
+    });
 
   // La pagina d'avvio dell'app (servita da Neutralino) aspetta il servizio leggendo qui.
   app.get('/api/health', { schema: { response: { 200: HealthSchema } } }, async (_req, reply) => {

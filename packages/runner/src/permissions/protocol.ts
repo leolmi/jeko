@@ -55,13 +55,31 @@ export interface ProjectResponse {
   queued: boolean;
 }
 
+/** Chat essenziale: aggiornamento di Jeko (strumenti `check_update` e `install_update`). */
+export interface UpdateRequest {
+  /** Installa la nuova versione, se c'è; Jeko si riavvia a fine turno. */
+  install: boolean;
+}
+
+export interface UpdateResponse {
+  current: string;
+  latest: string | null;
+  available: boolean;
+  /** Installata ora: Jeko si chiude e si riapre a fine turno. */
+  installed: boolean;
+  notes?: string;
+}
+
 export const APPROVAL_PATH = '/approval';
 export const PROCESS_PATH = '/process';
 export const PROJECT_PATH = '/project';
+export const UPDATE_PATH = '/update';
 export const MCP_SERVER_NAME = 'jeko';
 export const MCP_TOOL_NAME = 'approve';
 export const PROCESS_TOOL_NAME = 'start_process';
 export const OPEN_PROJECT_TOOL_NAME = 'open_project';
+export const CHECK_UPDATE_TOOL_NAME = 'check_update';
+export const INSTALL_UPDATE_TOOL_NAME = 'install_update';
 export const PERMISSION_PROMPT_TOOL = `mcp__${MCP_SERVER_NAME}__${MCP_TOOL_NAME}`;
 export const START_PROCESS_TOOL = `mcp__${MCP_SERVER_NAME}__${PROCESS_TOOL_NAME}`;
 /** Strumento con cui claude fa domande all'utente: passa sempre da Jeko. */
@@ -72,6 +90,6 @@ export const ENV = {
   pipe: 'JEKO_APPROVAL_PIPE',
   token: 'JEKO_APPROVAL_TOKEN',
   policy: 'JEKO_POLICY',
-  /** Turno della chat essenziale: il server MCP offre `open_project`. */
+  /** Turno della chat essenziale: il server MCP offre `open_project` e gli aggiornamenti. */
   chat: 'JEKO_CHAT',
 } as const;

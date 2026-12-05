@@ -24,6 +24,10 @@ import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
 import { chatChain, essentialItems, pendingPrompt } from './essential-items';
 import { PromptCard } from './prompt-card';
+import { nextPhrase, workingPhrases } from './working-phrase';
+
+/** Ogni quanto cambia la frase di attesa. */
+const PHRASE_MS = 6000;
 
 const ROOT_KEY = 'chat';
 
@@ -98,7 +102,7 @@ const ROOT_KEY = 'chat';
         @if (working(); as w) {
           <li class="flex items-center gap-2 text-sm text-muted" aria-live="polite">
             <span class="size-2 animate-pulse rounded-full bg-amber-500"></span>
-            {{ i18n.t(w === 'queued' ? 'chat.queued' : 'chat.working') }}
+            {{ w === 'queued' ? i18n.t('chat.queued') : workingText() }}
           </li>
         }
       </ol>
@@ -106,6 +110,15 @@ const ROOT_KEY = 'chat';
     <div class="mx-auto w-full max-w-3xl px-6 pb-6">
       @if (error(); as e) {
         <p class="mb-2 text-sm text-red-600 dark:text-red-400">{{ e }}</p>
+      }
+      @if (project(); as p) {
+        <p class="mb-2 flex items-center gap-1.5 px-1 text-sm text-muted" [title]="p.path">
+          <jk-icon name="folder" [size]="16" class="text-faint" />
+          {{ i18n.t('chat.project') }}
+          <a class="font-medium text-fg hover:underline" [routerLink]="['/runs', p.runId]">{{
+            p.name
+          }}</a>
+        </p>
       }
       <textarea
         #box
@@ -163,6 +176,20 @@ export class EssentialChat {
     if (h.status === 'queued') return 'queued';
     return h.status === 'running' ? 'running' : null;
   });
+  /** Progetto su cui si lavora: quello dell'ultimo task, dopo il primo passaggio. */
+  protected readonly project = computed(() => {
+    const chain = this.chain();
+    const run = chain.at(-1);
+    if (!run || chain.length < 2) return null;
+    const path = run.cwd ?? '';
+    return { name: this.projects.of(run)?.name ?? path, path, runId: run.id };
+  });
+  /** Frase di attesa mostrata mentre claude lavora: una a caso, cambiata ogni tanto. */
+  private readonly phrase = signal(-1);
+  protected readonly workingText = computed(() => {
+    const list = workingPhrases(this.i18n.t('chat.working'));
+    return list[Math.max(0, this.phrase()) % list.length];
+  });
   /** Si scrive a pagina vuota, a chat chiusa (ne parte una nuova) o quando si aspetta un testo. */
   protected readonly canWrite = computed(() => {
     if (this.sending()) return false;
@@ -212,6 +239,16 @@ export class EssentialChat {
       offReconnect();
     });
 
+    // A ogni attesa una frase nuova, poi un'altra ogni qualche secondo finché dura.
+    effect((onCleanup) => {
+      if (this.working() !== 'running') return;
+      const count = untracked(() => workingPhrases(this.i18n.t('chat.working')).length);
+      const change = () => this.phrase.update((p) => nextPhrase(count, p));
+      untracked(change);
+      const timer = setInterval(change, PHRASE_MS);
+      onCleanup(() => clearInterval(timer));
+    });
+
     afterRenderEffect(() => {
       this.items();
       this.working();
@@ -253,18 +290,21 @@ export class EssentialChat {
     const p = this.pending();
     const done = () => {
       this.sending.set(false);
-      this.draft.set('');
-      queueMicrotask(() => {
-        this.fit();
-        this.box()?.nativeElement.focus();
-      });
+      queueMicrotask(() => this.box()?.nativeElement.focus());
     };
     const fail = (e: unknown) => {
       this.sending.set(false);
+      // Il messaggio non è partito: torna nel riquadro per riprovare.
+      if (!this.draft()) this.draft.set(text);
+      setTimeout(() => this.fit());
       this.error.set(e instanceof HttpErrorResponse ? (e.error?.message ?? e.message) : String(e));
     };
     this.sending.set(true);
     this.error.set(null);
+    // Il riquadro si svuota e torna a una riga subito, senza aspettare la risposta.
+    this.draft.set('');
+    const box = this.box()?.nativeElement;
+    if (box) box.style.height = '';
     if (h && p) {
       this.runs.continue(h.id, p.id, text).subscribe({ next: done, error: fail });
       return;

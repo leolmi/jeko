@@ -4,6 +4,7 @@ import {
   APPROVAL_PATH,
   PROCESS_PATH,
   PROJECT_PATH,
+  UPDATE_PATH,
   type ApprovalRequest,
   type ApprovalResponse,
   type ClaudeDecision,
@@ -11,6 +12,8 @@ import {
   type ProcessResponse,
   type ProjectRequest,
   type ProjectResponse,
+  type UpdateRequest,
+  type UpdateResponse,
 } from './protocol.js';
 
 class Unauthorized extends Error {}
@@ -101,6 +104,13 @@ export function requestProject(
   body: ProjectRequest,
 ): Promise<ProjectResponse> {
   return post<ProjectResponse>(opts.pipe, opts.token, PROJECT_PATH, body).catch((e: unknown) => {
+    throw e instanceof Unauthorized ? new Error('Jeko non riconosce questo turno') : e;
+  });
+}
+
+/** Chat essenziale: chiede al runner di controllare (o installare) un aggiornamento; un solo tentativo. */
+export function requestUpdate(opts: RequestOptions, body: UpdateRequest): Promise<UpdateResponse> {
+  return post<UpdateResponse>(opts.pipe, opts.token, UPDATE_PATH, body).catch((e: unknown) => {
     throw e instanceof Unauthorized ? new Error('Jeko non riconosce questo turno') : e;
   });
 }

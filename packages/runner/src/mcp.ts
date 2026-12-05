@@ -2,18 +2,48 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import {
+  CHECK_UPDATE_TOOL_NAME,
   ENV,
+  INSTALL_UPDATE_TOOL_NAME,
   MCP_SERVER_NAME,
   MCP_TOOL_NAME,
   OPEN_PROJECT_TOOL_NAME,
   PROCESS_TOOL_NAME,
+  type UpdateResponse,
 } from './permissions/protocol.js';
 import {
   requestDecision,
   requestProcess,
   requestProject,
+  requestUpdate,
   type RequestOptions,
 } from './permissions/request.js';
+
+const CHECK_UPDATE_DESCRIPTION =
+  "Controlla se c'è una nuova versione di Jeko (l'app in cui gira questa chat). Restituisce " +
+  'la versione installata, l’ultima pubblicata e le sue note. Non installa nulla.';
+
+const INSTALL_UPDATE_DESCRIPTION =
+  'Installa la nuova versione di Jeko, se c’è: la scarica e la mette al posto di quella ' +
+  'attuale; alla fine di questo turno Jeko si chiude e si riapre da solo (si interrompono ' +
+  'anche finestre e chat aperte). Usalo solo se l’utente ha chiesto di aggiornare e ha dato il ' +
+  'consenso a chiudere e riavviare Jeko; se non è chiaro, chiediglielo prima.';
+
+/** Testo per claude dell'esito di un controllo o di un'installazione. */
+export function updateText(r: UpdateResponse): string {
+  if (r.installed)
+    return (
+      `Installata la versione ${r.latest} (prima ${r.current}). Jeko si chiude e si riapre ` +
+      'alla fine di questo turno: rispondi con una riga, senza altri strumenti.'
+    );
+  if (!r.latest) return `Versione installata ${r.current}; nessuna release pubblicata trovata.`;
+  if (!r.available)
+    return `Jeko è aggiornato: versione ${r.current} (ultima pubblicata ${r.latest}).`;
+  return (
+    `C'è una nuova versione: ${r.latest} (installata ${r.current}).` +
+    (r.notes ? `\nNote della versione:\n${r.notes}` : '')
+  );
+}
 
 const OPEN_PROJECT_DESCRIPTION =
   "Chat essenziale di Jeko: passa il lavoro al progetto scelto dall'utente. Jeko registra il " +
@@ -81,6 +111,28 @@ export function createMcpServer(
       }
     },
   );
+
+  if (opts.chat) {
+    const update = (install: boolean) => async () => {
+      try {
+        const r = await requestUpdate(approval, { install });
+        return { content: [{ type: 'text' as const, text: updateText(r) }] };
+      } catch (e) {
+        const text = `Non riuscito: ${e instanceof Error ? e.message : String(e)}`;
+        return { content: [{ type: 'text' as const, text }], isError: true };
+      }
+    };
+    server.registerTool(
+      CHECK_UPDATE_TOOL_NAME,
+      { description: CHECK_UPDATE_DESCRIPTION, inputSchema: {} },
+      update(false),
+    );
+    server.registerTool(
+      INSTALL_UPDATE_TOOL_NAME,
+      { description: INSTALL_UPDATE_DESCRIPTION, inputSchema: {} },
+      update(true),
+    );
+  }
 
   if (opts.chat)
     server.registerTool(

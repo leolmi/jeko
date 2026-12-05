@@ -29,6 +29,7 @@ import {
   type RunRowStatus,
   type ServerToRunner,
   type TaskProcess,
+  type UpdateInfo,
   type UsageLimits,
   type Workflow,
 } from '@jeko/shared';
@@ -63,6 +64,17 @@ const PROCESSES_TIMEOUT_MS = 60_000;
 /** Lettura dei limiti d'uso: un turno minimo dell'agente. */
 const LIMITS_TIMEOUT_MS = 90_000;
 
+/** Aggiornamenti dell'app desktop, per la chat essenziale. */
+export interface AppUpdates {
+  check(): Promise<UpdateInfo>;
+  install(): Promise<void>;
+  /** Chiude finestre e servizio e riapre l'app. */
+  restart(): void;
+}
+
+/** Attesa tra la fine del turno e il riavvio: le pagine ricevono l'ultima risposta. */
+const RESTART_DELAY_MS = 1500;
+
 export type AnswerOutcome = 'ok' | 'not-found' | 'already-answered' | 'wrong-kind' | 'external';
 /** `sent`: il task era già in attesa e il messaggio è partito subito. */
 export type EnqueueOutcome = 'queued' | 'sent' | 'not-found' | 'closed' | 'external';
@@ -83,6 +95,10 @@ export class RunnerHub {
   private readonly admins = new Set<WebSocket>();
   private readonly listeners = new Set<(msg: AdminMessage) => void>();
   private pumping: Promise<void> = Promise.resolve();
+  /** Aggiornamenti dell'app (solo nell'app desktop). */
+  private app: AppUpdates | undefined;
+  /** Chat che ha installato un aggiornamento: alla fine del suo turno l'app si riavvia. */
+  private restartAfter: string | null = null;
   /** Richieste al runner (dialogo della cartella, assistenza) in attesa della risposta. */
   private readonly requests = new Map<
     string,
@@ -101,6 +117,11 @@ export class RunnerHub {
 
   get connected(): boolean {
     return this.runner !== null;
+  }
+
+  /** App desktop: la chat essenziale può controllare e installare gli aggiornamenti. */
+  useApp(app: AppUpdates): void {
+    this.app = app;
   }
 
   /** Pagine admin collegate (finestre dell'app aperte). */
@@ -432,6 +453,8 @@ export class RunnerHub {
         return this.onPrompt(msg);
       case 'chat.open':
         return this.onChatOpen(msg);
+      case 'app.update':
+        return this.onAppUpdate(msg);
       case 'checks':
         this.checks = { list: msg.checks, at: new Date().toISOString() };
         return;
@@ -509,6 +532,7 @@ export class RunnerHub {
     if (event.type === 'run.finished' && !FINAL_STATUSES.includes(run.status)) {
       await this.runs.supersedePending(run.id);
       await this.setStatus(run.id, event.status, event.error ?? null);
+      if (this.restartAfter === run.id) return this.restartApp();
       if (event.status === 'done') await this.addCreatedProject(run.id, run.workflow, run.version);
       // La cartella si è liberata: può partire la prossima in coda.
       await this.pump(false);
@@ -531,6 +555,8 @@ export class RunnerHub {
     }
     if (created) this.broadcast({ type: 'run.prompt', runId: run.id, prompt: record });
     await this.setStatus(run.id, 'waiting');
+    // Chat che ha installato un aggiornamento: finito il turno, l'app si riavvia.
+    if (this.restartAfter === run.id) return this.restartApp();
     // Chat che ha passato il lavoro a un progetto: finito il turno, si chiude da sola.
     if (run.next && msg.prompt.kind === 'ask' && msg.prompt.stepId === DIRECT_FOLLOW_UP)
       return void (await this.answer(run.id, record.id, { kind: 'ask', value: null }));
@@ -594,6 +620,60 @@ export class RunnerHub {
     await this.pump(false);
     const queued = (await this.runs.get(next.id))?.status === 'queued';
     reply({ runId: next.id, project: project.name, queued });
+  }
+
+  /**
+   * Chat essenziale: controlla gli aggiornamenti e, con `install`, installa la nuova versione.
+   * Il riavvio aspetta la fine del turno, così claude può ancora rispondere all'utente.
+   */
+  private async onAppUpdate(msg: Extract<RunnerToServer, { type: 'app.update' }>) {
+    type Reply = Omit<Extract<ServerToRunner, { type: 'app.updated' }>, 'type' | 'requestId'>;
+    const reply = (r: Reply) =>
+      void this.sendRunner({ type: 'app.updated', requestId: msg.requestId, ...r });
+    const run = await this.runs.get(msg.runId);
+    if (!run?.chat || FINAL_STATUSES.includes(run.status))
+      return reply({ error: 'Non è un task aperto della chat' });
+    const app = this.app;
+    if (!app)
+      return reply({ error: 'Gli aggiornamenti si fanno solo dall’app installata di Jeko' });
+    if (this.restartAfter) return reply({ error: 'Aggiornamento già installato: Jeko si riavvia' });
+    const info = await app.check();
+    if (info.error) return reply({ error: `Controllo non riuscito: ${info.error}` });
+    const result = {
+      current: info.current,
+      latest: info.latest,
+      available: info.available,
+      ...(info.notes && { notes: info.notes.slice(0, 4000) }),
+    };
+    if (!msg.install || !info.available) return reply({ ...result, installed: false });
+    if (info.blocked)
+      return reply({
+        error:
+          info.blocked === 'source'
+            ? 'Jeko gira dai sorgenti: non si aggiorna da qui'
+            : 'La cartella dell’app non è scrivibile',
+      });
+    // Il riavvio chiude il servizio: gli altri task al lavoro si perderebbero a metà turno.
+    const mine = run.status === 'running' || run.status === 'queued' ? 1 : 0;
+    if (this.runs.activeCount - mine > 0)
+      return reply({ error: 'Ci sono altri task al lavoro: aggiorna quando hanno finito' });
+    try {
+      await app.install();
+    } catch (e) {
+      return reply({ error: e instanceof Error ? e.message : String(e) });
+    }
+    this.log.info(`aggiornamento ${info.latest} installato dalla chat: riavvio a fine turno`);
+    this.restartAfter = run.id;
+    reply({ ...result, installed: true });
+  }
+
+  /** Riavvia l'app dopo l'aggiornamento installato dalla chat. */
+  private restartApp(): void {
+    this.restartAfter = null;
+    const app = this.app;
+    if (!app) return;
+    this.log.info('riavvio dopo l’aggiornamento');
+    setTimeout(() => app.restart(), RESTART_DELAY_MS);
   }
 
   // ---------- supporto ----------

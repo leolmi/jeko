@@ -509,6 +509,82 @@ describe('server', () => {
     expect(flowRun?.chat).toBeFalsy();
   });
 
+  it('chat essenziale: controlla e installa gli aggiornamenti, riavvio a fine turno', async () => {
+    const { hub } = (app as JekoApp).jeko;
+    const projectsDir = mkdtempSync(join(tmpdir(), 'jeko-progetti-'));
+    await app.inject({ method: 'PUT', url: '/api/settings', payload: { projectsDir } });
+    const chat = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/runs',
+        payload: { request: 'aggiornati', mode: 'checkpoint', direct: true, chat: true },
+      })
+    ).json() as { id: string };
+
+    const sent: { type: string; [k: string]: unknown }[] = [];
+    const handlers: Record<string, (d?: unknown) => void> = {};
+    hub.attachRunner({
+      OPEN: 1,
+      readyState: 1,
+      send: (d) => void sent.push(JSON.parse(d) as (typeof sent)[number]),
+      close: () => undefined,
+      on: (event: string, fn: (d?: unknown) => void) => void (handlers[event] = fn),
+    });
+    handlers['message']!(
+      JSON.stringify({ type: 'hello', runnerId: 'pc', version: '0', activeRuns: [] }),
+    );
+    const update = async (install: boolean) => {
+      sent.length = 0;
+      handlers['message']!(
+        JSON.stringify({ type: 'app.update', requestId: randomUUID(), runId: chat.id, install }),
+      );
+      return vi.waitFor(() => {
+        const r = sent.find((m) => m.type === 'app.updated');
+        expect(r).toBeDefined();
+        return r!;
+      });
+    };
+
+    // Senza app desktop (sorgenti, test) non si aggiorna.
+    expect(await update(false)).toHaveProperty('error');
+
+    const info = {
+      current: '1.0.0',
+      latest: '1.1.0',
+      available: true,
+      blocked: null,
+      checkedAt: new Date().toISOString(),
+    };
+    const appUpdates = {
+      check: vi.fn(async () => info),
+      install: vi.fn(async () => undefined),
+      restart: vi.fn(),
+    };
+    hub.useApp(appUpdates);
+    expect(await update(false)).toMatchObject({
+      current: '1.0.0',
+      latest: '1.1.0',
+      available: true,
+      installed: false,
+    });
+    expect(appUpdates.install).not.toHaveBeenCalled();
+
+    expect(await update(true)).toMatchObject({ installed: true });
+    expect(appUpdates.install).toHaveBeenCalledOnce();
+    expect(appUpdates.restart).not.toHaveBeenCalled();
+
+    // Fine del turno: la chat aspetta il messaggio seguente e l'app si riavvia.
+    handlers['message']!(
+      JSON.stringify({
+        type: 'run.prompt',
+        runId: chat.id,
+        promptId: '00000000-0000-4000-8000-0000000000d1',
+        prompt: { kind: 'ask', stepId: 'seguito', question: 'Altro?', required: false },
+      }),
+    );
+    await vi.waitFor(() => expect(appUpdates.restart).toHaveBeenCalledOnce(), { timeout: 4000 });
+  });
+
   it('con la sessione aperta fuori da Jeko il task è in pausa: si chiude ma non si continua', async () => {
     const { runs, hub } = (app as JekoApp).jeko;
     const res = await app.inject({

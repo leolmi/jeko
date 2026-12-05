@@ -4,7 +4,7 @@ import type { AgentQuestion, AgentRequest } from '../engine/engine.js';
 import type { ProcessStarter } from '../processes.js';
 import { claudeToolCall } from '../agents/claude/cli.js';
 import type { TurnPermissions } from '../agents/driver.js';
-import type { ApprovalEndpoint, Authorizer, ProjectOpener } from './endpoint.js';
+import type { ApprovalEndpoint, Authorizer, ChatTools } from './endpoint.js';
 import type { HookPolicy } from './hook.js';
 import { ASK_TOOL, ENV, MCP_SERVER_NAME, PERMISSION_PROMPT_TOOL } from './protocol.js';
 
@@ -87,14 +87,14 @@ export async function answerQuestions(
 /**
  * Prepara i permessi di un turno nella sua cartella; con `token` riaggancia un turno esistente.
  * `startProcess` serve allo strumento `start_process` (senza, risponde che non è disponibile);
- * `openProject` accende `open_project` (chat essenziale).
+ * `chat` accende gli strumenti della chat essenziale (`open_project`, aggiornamenti).
  */
 export type PermissionBridge = (
   req: AgentRequest,
   dir: string,
   token?: string,
   startProcess?: ProcessStarter,
-  openProject?: ProjectOpener,
+  chat?: ChatTools,
 ) => TurnPermissions;
 
 /**
@@ -106,7 +106,7 @@ export function createPermissionBridge(opts: BridgeOptions): PermissionBridge {
   const mcp = nodeScript(opts.scriptsDir, 'mcp');
   const hook = nodeScript(opts.scriptsDir, 'hook');
 
-  return (req, dir, existing, startProcess, openProject) => {
+  return (req, dir, existing, startProcess, chat) => {
     const { token, dispose } = opts.endpoint.register(
       async (tool, input) => {
         if (tool !== ASK_TOOL)
@@ -116,7 +116,7 @@ export function createPermissionBridge(opts: BridgeOptions): PermissionBridge {
       },
       existing,
       startProcess,
-      openProject,
+      chat,
     );
     const mcpConfig = join(dir, 'mcp.json');
     const settings = join(dir, 'settings.json');
@@ -132,7 +132,7 @@ export function createPermissionBridge(opts: BridgeOptions): PermissionBridge {
             env: {
               [ENV.pipe]: opts.endpoint.path,
               [ENV.token]: token,
-              ...(openProject && { [ENV.chat]: '1' }),
+              ...(chat && { [ENV.chat]: '1' }),
             },
           },
         },

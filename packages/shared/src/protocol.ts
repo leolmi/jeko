@@ -275,6 +275,16 @@ export const RunnerToServerSchema = Type.Union([
     /** Workflow con cui lavorare (nome); senza, un task diretto. */
     workflow: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
   }),
+  /**
+   * Chat essenziale: controlla se c'è una nuova versione di Jeko e, con `install`, la installa;
+   * l'app si riavvia alla fine del turno (strumenti `check_update` e `install_update`).
+   */
+  Type.Object({
+    type: Type.Literal('app.update'),
+    requestId: Type.String({ minLength: 1 }),
+    runId: Type.String({ minLength: 1 }),
+    install: Type.Boolean(),
+  }),
   /** Limiti d'uso dell'abbonamento, letti dall'uscita di un turno dell'agente. */
   Type.Object({ type: Type.Literal('limits'), limits: UsageLimitsSchema }),
   /** Limiti d'uso letti su richiesta (`limits.request`), o l'errore. */
@@ -408,6 +418,17 @@ export const ServerToRunnerSchema = Type.Union([
     runId: Type.Optional(Type.String()),
     project: Type.Optional(Type.String()),
     queued: Type.Optional(Type.Boolean()),
+    error: Type.Optional(Type.String()),
+  }),
+  /** Esito di `app.update`: versioni, se è stata installata la nuova (riavvio a fine turno), o l'errore. */
+  Type.Object({
+    type: Type.Literal('app.updated'),
+    requestId: Type.String({ minLength: 1 }),
+    current: Type.Optional(Type.String()),
+    latest: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    available: Type.Optional(Type.Boolean()),
+    installed: Type.Optional(Type.Boolean()),
+    notes: Type.Optional(Type.String()),
     error: Type.Optional(Type.String()),
   }),
   /** Eventi salvati fino a `seq` compreso: il runner può toglierli dal giornale. */

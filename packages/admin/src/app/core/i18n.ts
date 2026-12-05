@@ -13,8 +13,12 @@ const it = {
   'chat.placeholder': 'Scrivi… (Invio per mandare, Maiusc+Invio per andare a capo)',
   'chat.closed': 'Chat chiusa: scrivi per iniziarne una nuova',
   'chat.input': 'Messaggio',
-  'chat.working': 'Al lavoro…',
+  // Frasi di attesa separate da `|`: la chat ne mostra una a caso e la cambia ogni tanto.
+  'chat.working':
+    'Vedo se e come si può fare…|Sto ragionando…|Verifico, abbi pazienza…|Vediamo un po’…|' +
+    'Ci penso…|Lasciami ragionare…|Ci ragiono…|Un attimo che controllo…|Ci sto lavorando…',
   'chat.queued': 'In attesa: nel progetto c’è già un task aperto',
+  'chat.project': 'Progetto:',
   'chat.newIdea': 'Nuova idea',
   'chat.newIdea.confirm': 'Il task sta lavorando: interromperlo e iniziare una nuova idea?',
   'chat.newIdea.confirmProject':
@@ -608,8 +612,11 @@ const en: Record<I18nKey, string> = {
   'chat.placeholder': 'Write… (Enter to send, Shift+Enter for a new line)',
   'chat.closed': 'Chat closed: write to start a new one',
   'chat.input': 'Message',
-  'chat.working': 'Working…',
+  'chat.working':
+    'Seeing if and how it can be done…|Thinking it over…|Checking, bear with me…|Let’s see…|' +
+    'Let me think…|Give me a moment to think…|Working it out…|Let me check…|On it…',
   'chat.queued': 'Waiting: the project already has an open task',
+  'chat.project': 'Project:',
   'chat.newIdea': 'New idea',
   'chat.newIdea.confirm': 'The task is working: stop it and start a new idea?',
   'chat.newIdea.confirmProject': 'There is an open task on {name}: close it and start a new idea?',
