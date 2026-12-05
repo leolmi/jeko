@@ -8,6 +8,15 @@ export type { Lang } from '@jeko/shared';
 
 const it = {
   'app.tagline': 'SDLC locale',
+  'nav.chat': 'Chat',
+  'chat.start': 'Con quale progetto vuoi iniziare a lavorare?',
+  'chat.placeholder': 'Scrivi… (Invio per mandare, Maiusc+Invio per andare a capo)',
+  'chat.closed': 'Chat chiusa: scrivi per iniziarne una nuova',
+  'chat.input': 'Messaggio',
+  'chat.working': 'Al lavoro…',
+  'chat.queued': 'In attesa: nel progetto c’è già un task aperto',
+  'chat.newIdea': 'Nuova idea',
+  'chat.newIdea.confirm': 'Il task sta lavorando: interromperlo e iniziare una nuova idea?',
   'nav.projects': 'Progetti',
   'nav.workflows': 'Workflow',
   'nav.stats': 'Statistiche',
@@ -588,6 +597,15 @@ export type I18nKey = keyof typeof it;
 
 const en: Record<I18nKey, string> = {
   'app.tagline': 'local SDLC',
+  'nav.chat': 'Chat',
+  'chat.start': 'Which project do you want to start working on?',
+  'chat.placeholder': 'Write… (Enter to send, Shift+Enter for a new line)',
+  'chat.closed': 'Chat closed: write to start a new one',
+  'chat.input': 'Message',
+  'chat.working': 'Working…',
+  'chat.queued': 'Waiting: the project already has an open task',
+  'chat.newIdea': 'New idea',
+  'chat.newIdea.confirm': 'The task is working: stop it and start a new idea?',
   'nav.projects': 'Projects',
   'nav.workflows': 'Workflows',
   'nav.stats': 'Statistics',

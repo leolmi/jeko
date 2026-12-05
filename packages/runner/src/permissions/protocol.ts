@@ -37,11 +37,29 @@ export interface ProcessResponse {
   output: string;
 }
 
+/** Chat essenziale: passa il lavoro a un progetto (strumento `open_project`). */
+export interface ProjectRequest {
+  /** Cartella del progetto, assoluta. */
+  path: string;
+  name?: string;
+  /** Cosa vuole fare l'utente: la richiesta del task nel progetto. */
+  request: string;
+}
+
+export interface ProjectResponse {
+  runId: string;
+  project: string;
+  /** Il task aspetta che si liberi la cartella (c'è già un task aperto lì). */
+  queued: boolean;
+}
+
 export const APPROVAL_PATH = '/approval';
 export const PROCESS_PATH = '/process';
+export const PROJECT_PATH = '/project';
 export const MCP_SERVER_NAME = 'jeko';
 export const MCP_TOOL_NAME = 'approve';
 export const PROCESS_TOOL_NAME = 'start_process';
+export const OPEN_PROJECT_TOOL_NAME = 'open_project';
 export const PERMISSION_PROMPT_TOOL = `mcp__${MCP_SERVER_NAME}__${MCP_TOOL_NAME}`;
 export const START_PROCESS_TOOL = `mcp__${MCP_SERVER_NAME}__${PROCESS_TOOL_NAME}`;
 /** Strumento con cui claude fa domande all'utente: passa sempre da Jeko. */
@@ -52,4 +70,6 @@ export const ENV = {
   pipe: 'JEKO_APPROVAL_PIPE',
   token: 'JEKO_APPROVAL_TOKEN',
   policy: 'JEKO_POLICY',
+  /** Turno della chat essenziale: il server MCP offre `open_project`. */
+  chat: 'JEKO_CHAT',
 } as const;

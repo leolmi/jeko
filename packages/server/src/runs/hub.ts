@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { basename, isAbsolute } from 'node:path';
 import type { FastifyBaseLogger } from 'fastify';
 import type { WebSocket } from 'ws';
 import {
   agentAnswer,
+  DIRECT_FOLLOW_UP,
+  directWorkflow,
   FINAL_STATUSES,
   folderKey,
   noExclusions,
@@ -383,6 +387,8 @@ export class RunnerHub {
         return this.onEvent(msg.seq, msg.event);
       case 'run.prompt':
         return this.onPrompt(msg);
+      case 'chat.open':
+        return this.onChatOpen(msg);
       case 'checks':
         this.checks = { list: msg.checks, at: new Date().toISOString() };
         return;
@@ -482,6 +488,55 @@ export class RunnerHub {
     }
     if (created) this.broadcast({ type: 'run.prompt', runId: run.id, prompt: record });
     await this.setStatus(run.id, 'waiting');
+    // Chat che ha passato il lavoro a un progetto: finito il turno, si chiude da sola.
+    if (run.next && msg.prompt.kind === 'ask' && msg.prompt.stepId === DIRECT_FOLLOW_UP)
+      await this.answer(run.id, record.id, { kind: 'ask', value: null });
+  }
+
+  /**
+   * Chat essenziale: claude ha capito il progetto. Lo si registra se è nuovo e si apre un task
+   * diretto nella sua cartella, che continua la chat; questa si chiude a fine turno.
+   */
+  private async onChatOpen(msg: Extract<RunnerToServer, { type: 'chat.open' }>) {
+    const reply = (r: { runId?: string; project?: string; queued?: boolean; error?: string }) =>
+      void this.sendRunner({ type: 'chat.opened', requestId: msg.requestId, ...r });
+    const run = await this.runs.get(msg.runId);
+    if (!run?.chat || FINAL_STATUSES.includes(run.status))
+      return reply({ error: 'Non è un task aperto della chat' });
+    if (run.next) return reply({ error: 'Il lavoro è già passato a un altro task' });
+    const path = msg.path.trim();
+    let dir = false;
+    try {
+      dir = isAbsolute(path) && statSync(path).isDirectory();
+    } catch {
+      dir = false;
+    }
+    if (!dir) return reply({ error: `Cartella non trovata: ${path} (serve un percorso assoluto)` });
+    let project = await this.projects.byPath(path);
+    if (!project) {
+      const name = msg.name?.trim() || basename(path) || path;
+      project = await this.projects.add({ name, path });
+      if (!project) return reply({ error: 'Progetto non registrato' });
+      this.broadcast({ type: 'project.added', project });
+    }
+    const definition = directWorkflow();
+    const next = await this.runs.create({
+      workflow: definition.name,
+      version: definition.version,
+      definition,
+      request: msg.request,
+      mode: run.mode,
+      cwd: project.path,
+      ...(project.agent && { agent: project.agent }),
+      chat: true,
+      parent: run.id,
+    });
+    await this.runs.setNext(run.id, next.id);
+    // Le pagine scoprono il task nuovo (e il legame) rileggendo l'elenco.
+    this.broadcast({ type: 'run.status', runId: next.id, status: 'queued', error: null });
+    await this.pump(false);
+    const queued = (await this.runs.get(next.id))?.status === 'queued';
+    reply({ runId: next.id, project: project.name, queued });
   }
 
   // ---------- supporto ----------
@@ -564,6 +619,7 @@ export class RunnerHub {
       ...(agentId && { agentId }),
       ...(run.forkSession && { forkSession: run.forkSession }),
       ...(run.dirs.length && { dirs: run.dirs }),
+      ...(run.chat && { chat: true }),
     });
     if (!sent) return 'offline';
     await this.setStatus(run.id, 'running');

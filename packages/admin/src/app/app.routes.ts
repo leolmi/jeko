@@ -18,6 +18,10 @@ export const routes: Routes = [
     ],
   },
   {
+    path: 'chat',
+    loadComponent: () => import('./chat/essential-chat').then((m) => m.EssentialChat),
+  },
+  {
     path: 'workflow',
     loadComponent: () => import('./workflows/workflows-page').then((m) => m.WorkflowsPage),
   },

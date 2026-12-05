@@ -87,7 +87,7 @@ export async function startRunner(opts: {
       agent = resolveAgent(agents);
       return true;
     },
-    makeHost: (io, start, { runDir, reportLimits }) => {
+    makeHost: (io, start, { runDir, reportLimits, openProject }) => {
       const driver = start.agentId
         ? runAgent(start.agentId, start.settings?.agents)
         : resolveAgent(start.settings?.agents);
@@ -102,6 +102,7 @@ export async function startRunner(opts: {
         ...(start.cwd !== undefined && { cwd: start.cwd }),
         ...(start.exclude && { exclude: start.exclude }),
         ...(start.dirs?.length && { dirs: start.dirs }),
+        ...(start.chat && { openProject }),
       });
     },
     onRunFinished: (runId) => processes.stopRun(runId),

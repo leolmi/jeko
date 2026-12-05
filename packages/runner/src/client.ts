@@ -27,14 +27,23 @@ import { openWith, type OpenerFinder } from './open-with.js';
 import type { SessionTools } from './session-open.js';
 import { Journals } from './journal.js';
 import type { LinkSocket } from './link.js';
+import type { ProjectRequest, ProjectResponse } from './permissions/protocol.js';
 
 /** La parte dell'host che passa dal server: domande, approvazioni, revisioni ed eventi. */
 export type RemoteIo = Pick<Host, 'ask' | 'followUp' | 'approve' | 'review' | 'emit'>;
 export type HostFactory = (
   io: RemoteIo,
   start: RunStart,
-  ctx: { runDir: string; reportLimits: (l: UsageLimits) => void },
+  ctx: {
+    runDir: string;
+    reportLimits: (l: UsageLimits) => void;
+    /** Chat essenziale: chiede al server di passare il lavoro a un progetto. */
+    openProject: (req: ProjectRequest) => Promise<ProjectResponse>;
+  },
 ) => Host;
+
+/** Quanto si aspetta il server per passare il lavoro a un progetto. */
+const CHAT_OPEN_TIMEOUT_MS = 30_000;
 
 export interface ClientOptions {
   /** Apre una connessione verso il server (nello stesso processo: `linkPair`). */
@@ -99,6 +108,11 @@ export class RunnerClient {
   private stopped = false;
   private timer: NodeJS.Timeout | undefined;
   private readonly log: Pick<Console, 'info' | 'warn' | 'error'>;
+  /** Richieste al server (chat essenziale) in attesa della risposta. */
+  private readonly asks = new Map<
+    string,
+    { resolve: (r: ProjectResponse) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
+  >();
 
   constructor(private readonly opts: ClientOptions) {
     this.log = opts.log ?? console;
@@ -290,6 +304,18 @@ export class RunnerClient {
         return void this.assist(msg);
       case 'limits.request':
         return void this.readLimits(msg.requestId);
+      case 'chat.opened': {
+        const p = this.asks.get(msg.requestId);
+        if (!p) return;
+        this.asks.delete(msg.requestId);
+        clearTimeout(p.timer);
+        if (msg.error || !msg.runId) return p.reject(new Error(msg.error ?? 'nessun task'));
+        return p.resolve({
+          runId: msg.runId,
+          project: msg.project ?? '',
+          queued: msg.queued === true,
+        });
+      }
       case 'run.ack': {
         this.journals.get(msg.runId).ack(msg.seq);
         if (!this.sessions.has(msg.runId)) this.journals.dropIfSettled(msg.runId);
@@ -484,6 +510,27 @@ export class RunnerClient {
     }
   }
 
+  /** Chat essenziale: il server registra il progetto e apre il task che continua il lavoro. */
+  private openProject(runId: string, req: ProjectRequest): Promise<ProjectResponse> {
+    return new Promise((resolve, reject) => {
+      if (!this.open) return reject(new Error('Server di Jeko non collegato'));
+      const requestId = randomUUID();
+      const timer = setTimeout(() => {
+        this.asks.delete(requestId);
+        reject(new Error('Nessuna risposta dal server di Jeko'));
+      }, CHAT_OPEN_TIMEOUT_MS);
+      this.asks.set(requestId, { resolve, reject, timer });
+      this.raw({
+        type: 'chat.open',
+        requestId,
+        runId,
+        path: req.path,
+        request: req.request.slice(0, 20_000),
+        ...(req.name?.trim() && { name: req.name.trim().slice(0, 120) }),
+      });
+    });
+  }
+
   // ---------- run ----------
 
   private startRun(start: RunStart): void {
@@ -529,6 +576,7 @@ export class RunnerClient {
       host = this.opts.makeHost(io, start, {
         runDir: this.journals.runDir(start.runId),
         reportLimits: (l) => this.reportLimits(l),
+        openProject: (req) => this.openProject(start.runId, req),
       });
     } catch (e) {
       // Es. l'agente della run non c'è più: la run fallisce invece di restare in corso.

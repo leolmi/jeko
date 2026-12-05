@@ -15,6 +15,50 @@ export const DIRECT_FOLLOW_UP = 'seguito';
  * risposta resta aperto come una conversazione, finché l'utente non lo chiude. Senza richiesta
  * (nuova sessione) comincia aspettando il primo messaggio.
  */
+/**
+ * Chat essenziale: un task diretto nella cartella dei progetti che, prima di tutto, capisce con
+ * quale progetto lavorare e passa il lavoro a un task diretto in quella cartella
+ * (`mcp__jeko__open_project`). La guida va nel primo turno: la sessione la ricorda.
+ */
+export function chatWorkflow(projects: { name: string; path: string }[]): Workflow {
+  const list = projects.length
+    ? // Le istruzioni sono un template: niente `{{` dai nomi.
+      projects.map((p) => `- ${p.name}: ${p.path}`.replaceAll('{{', '{ {')).join('\n')
+    : '(nessuno ancora)';
+  const guide = [
+    'Sei la chat essenziale di Jeko. La cartella di lavoro è quella dei progetti: ogni sua',
+    "sottocartella è un progetto. All'utente è già stato chiesto: «Con quale progetto vuoi",
+    'iniziare a lavorare?». Il tuo compito è capire il progetto e passargli il lavoro.',
+    '',
+    'Progetti registrati in Jeko:',
+    list,
+    '',
+    'Regole:',
+    "- Se l'utente indica un progetto dell'elenco (anche a parole, in modo approssimativo) o una",
+    '  cartella esistente, chiama lo strumento mcp__jeko__open_project con il percorso assoluto.',
+    '- Se vuole un progetto nuovo, concorda in breve il nome, crea solo la cartella vuota dentro',
+    "  quella dei progetti (nient'altro) e poi chiama mcp__jeko__open_project.",
+    "- Nel campo `request` dello strumento scrivi cosa vuole fare l'utente, completo e con le sue",
+    '  parole: chi lo riceve non vede questa conversazione. Se non ha ancora detto cosa fare,',
+    '  scrivi che vuole lavorare al progetto e che va chiesto su cosa.',
+    '- Se non è chiaro, chiedi con una domanda breve. Non lavorare ai file dei progetti da qui.',
+    '- Dopo lo strumento rispondi con una sola riga (es. «Passo a <progetto>.»).',
+    "- Risposte brevi ed essenziali, nella lingua dell'utente, senza dettagli tecnici.",
+  ].join('\n');
+  return {
+    ...directWorkflow(),
+    description: 'Chat essenziale: sceglie il progetto e gli passa il lavoro',
+    steps: [
+      {
+        id: 'diretto',
+        type: 'agent',
+        title: 'Chat',
+        instructions: `${guide}\n\n---\n\nMessaggio dell'utente:\n\n{{ request }}`,
+      },
+    ],
+  };
+}
+
 export function directWorkflow(): Workflow {
   return {
     name: DIRECT_WORKFLOW,

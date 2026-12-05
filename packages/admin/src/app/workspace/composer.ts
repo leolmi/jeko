@@ -128,7 +128,7 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
           [options]="workflowOptions()"
           [preset]="projectWorkflow()"
           [value]="followUp() || fork() ? DIRECT : workflow()"
-          (valueChange)="workflow.set($event)"
+          (valueChange)="pickWorkflow($event)"
           [disabled]="!!followUp() || !!fork()"
           [title]="followUp() || fork() ? i18n.t('composer.fromTask') : ''"
           (opened)="workflows.reload()"
@@ -238,13 +238,27 @@ export class TaskComposer {
     () => this.project()?.workflow ?? this.develop()[0]?.name ?? '',
   );
   /**
-   * Workflow del nuovo task, o il task diretto: a ogni cambio di progetto (o del suo
-   * predefinito) torna al predefinito.
+   * Workflow del nuovo task, o il task diretto: l'ultimo scelto nel progetto (salvato in
+   * locale), finché esiste; altrimenti il predefinito del progetto.
    */
   protected readonly workflow = linkedSignal<string, string>({
     source: () => `${this.project()?.id ?? ''}|${this.projectWorkflow()}`,
-    computation: () => this.projectWorkflow(),
+    computation: () => {
+      const id = this.project()?.id;
+      const last = id ? storage.get(`workflow.${id}`) : null;
+      const known =
+        last === DIRECT_WORKFLOW ||
+        (!!last && (!this.workflows.hasValue() || this.develop().some((w) => w.name === last)));
+      return known ? last! : this.projectWorkflow();
+    },
   });
+
+  /** Scelta dal menu: vale anche per i prossimi messaggi del progetto. */
+  protected pickWorkflow(value: string): void {
+    this.workflow.set(value);
+    const id = this.project()?.id;
+    if (id) storage.set(`workflow.${id}`, value);
+  }
   /**
    * Scelte del menu: i workflow di sviluppo, uno fuori elenco (eliminato, o l'elenco non ancora
    * arrivato) e la richiesta libera.

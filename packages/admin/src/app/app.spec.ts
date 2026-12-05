@@ -73,6 +73,7 @@ describe('App', () => {
     await stable();
     const nav = [...el.querySelectorAll<HTMLAnchorElement>('nav a')];
     expect(nav.map((a) => a.getAttribute('href'))).toEqual([
+      '/chat',
       '/',
       '/note',
       '/workflow',

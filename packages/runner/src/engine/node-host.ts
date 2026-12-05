@@ -5,6 +5,7 @@ import { knowledgePrompt, type ContextExclusions, type RunEvent } from '@jeko/sh
 import { loadKnowledge } from '../knowledge.js';
 import { readPrompt } from '../prompts.js';
 import type { PermissionBridge } from '../permissions/bridge.js';
+import type { ProjectOpener } from '../permissions/endpoint.js';
 import type { ProcessRequest, ProcessResponse } from '../permissions/protocol.js';
 import { run } from '../spawn.js';
 import { durableTurn } from '../turn.js';
@@ -33,6 +34,8 @@ export interface NodeHostOptions {
   dirs?: string[];
   /** Processi che restano attivi dopo il turno (strumento `start_process`), per questa run. */
   startProcess?: (req: { command: string; cwd: string }) => Promise<ProcessResponse>;
+  /** Chat essenziale: passa il lavoro a un progetto (strumento `open_project`). */
+  openProject?: ProjectOpener;
   /** Limiti d'uso dell'abbonamento letti nei turni dell'agente. */
   onLimits?: (l: LimitsReading) => void;
 }
@@ -89,7 +92,8 @@ export function createNodeHost(opts: NodeHostOptions): Host {
         onActivity: req.onActivity,
         onLimits: opts.onLimits,
         ...(permissions && {
-          permissions: (dir: string, token?: string) => permissions(req, dir, token, startProcess),
+          permissions: (dir: string, token?: string) =>
+            permissions(req, dir, token, startProcess, opts.openProject),
         }),
       });
     },

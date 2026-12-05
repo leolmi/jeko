@@ -243,6 +243,18 @@ export const RunnerToServerSchema = Type.Union([
     promptId: Id,
     prompt: PromptSchema,
   }),
+  /**
+   * Chat essenziale: claude ha capito il progetto (strumento `open_project`). Il server lo
+   * registra se è nuovo e passa il lavoro a un task diretto nella sua cartella.
+   */
+  Type.Object({
+    type: Type.Literal('chat.open'),
+    requestId: Type.String({ minLength: 1 }),
+    runId: Type.String({ minLength: 1 }),
+    path: Type.String({ minLength: 1, maxLength: 1000 }),
+    name: Type.Optional(Type.String({ maxLength: 120 })),
+    request: Type.String({ minLength: 1, maxLength: 20_000 }),
+  }),
   /** Limiti d'uso dell'abbonamento, letti dall'uscita di un turno dell'agente. */
   Type.Object({ type: Type.Literal('limits'), limits: UsageLimitsSchema }),
   /** Limiti d'uso letti su richiesta (`limits.request`), o l'errore. */
@@ -279,6 +291,8 @@ export const RunStartSchema = Type.Object({
   forkSession: Type.Optional(Type.String({ minLength: 1 })),
   /** Cartelle fuori dal progetto che l'agente può leggere: quelle degli allegati. */
   dirs: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  /** Task della chat essenziale: claude può passare il lavoro a un progetto (`open_project`). */
+  chat: Type.Optional(Type.Boolean()),
 });
 export type RunStart = Static<typeof RunStartSchema>;
 
@@ -366,6 +380,15 @@ export const ServerToRunnerSchema = Type.Union([
     requestId: Type.String({ minLength: 1 }),
     runId: Type.String({ minLength: 1 }),
     stop: Type.Boolean(),
+  }),
+  /** Esito di `chat.open`: il task che continua il lavoro e il nome del progetto, o l'errore. */
+  Type.Object({
+    type: Type.Literal('chat.opened'),
+    requestId: Type.String({ minLength: 1 }),
+    runId: Type.Optional(Type.String()),
+    project: Type.Optional(Type.String()),
+    queued: Type.Optional(Type.Boolean()),
+    error: Type.Optional(Type.String()),
   }),
   /** Eventi salvati fino a `seq` compreso: il runner può toglierli dal giornale. */
   Type.Object({
@@ -472,6 +495,11 @@ export const StartRunSchema = Type.Object(
     from: Type.Optional(Id),
     /** File da passare all'agente: le copie vanno nella cartella del task. */
     attachments: Type.Optional(Attachments),
+    /**
+     * Chat essenziale: task diretto nella cartella dei progetti (`cwd` non serve) che passa il
+     * lavoro al progetto scelto.
+     */
+    chat: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -515,6 +543,12 @@ export const RunSummarySchema = Type.Object({
   external: Type.Optional(ExternalSessionSchema),
   /** Allegati della richiesta, se ce ne sono. */
   attachments: Type.Optional(Attachments),
+  /** Task della chat essenziale (anche quelli a cui la chat ha passato il lavoro). */
+  chat: Type.Optional(Type.Boolean()),
+  /** Chat: task che ha passato il lavoro a questo (la sua richiesta l'ha scritta claude). */
+  parent: Type.Optional(Id),
+  /** Chat: task a cui questo ha passato il lavoro. */
+  next: Type.Optional(Id),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

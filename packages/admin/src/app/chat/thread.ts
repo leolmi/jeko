@@ -162,7 +162,10 @@ import { AttachmentPreview } from '../workspace/attachment-preview';
                       @switch (item.state) {
                         @case ('running') {
                           <span class="flex size-5 items-center justify-center">
-                            <span class="size-2 animate-pulse rounded-full bg-sky-500"></span>
+                            <span
+                              class="size-2 animate-pulse rounded-full"
+                              [class]="runTone(r).dot"
+                            ></span>
                           </span>
                         }
                         @case ('ok') {

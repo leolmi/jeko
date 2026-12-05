@@ -41,6 +41,9 @@ export interface NewRun {
   agentId?: string | undefined;
   /** Nuova sessione: nasce senza richiesta. */
   blank?: boolean | undefined;
+  /** Chat essenziale, e il task della chat che le ha passato il lavoro. */
+  chat?: boolean | undefined;
+  parent?: string | undefined;
 }
 
 const ATTACHMENTS = 'attachments';
@@ -78,6 +81,8 @@ export interface RunLaunch {
   attachments: Attachment[];
   /** Cartelle degli allegati che l'agente può leggere: le copie del task e i collegamenti. */
   dirs: string[];
+  /** Chat essenziale: l'agente può passare il lavoro a un progetto. */
+  chat: boolean;
 }
 
 /** Contenuto di `runs/<id>/run.json`: la run con le sue richieste all'utente. */
@@ -174,6 +179,8 @@ export class RunStore {
       ...(run.forkSession && { forkSession: run.forkSession }),
       ...(run.agentId && { agentId: run.agentId }),
       ...(run.blank && { blank: true }),
+      ...(run.chat && { chat: true }),
+      ...(run.parent && { parent: run.parent }),
       prompts: [],
       createdAt: at,
       updatedAt: at,
@@ -258,6 +265,7 @@ export class RunStore {
         agent: r.agent ?? null,
         forkSession: r.forkSession ?? null,
         agentId: r.agentId ?? null,
+        chat: r.chat === true,
       }));
   }
 
@@ -319,6 +327,11 @@ export class RunStore {
     const { external: _, ...rest } = run;
     this.write({ ...rest, ...(external && { external }), updatedAt: now() });
     return true;
+  }
+
+  /** Chat essenziale: il task a cui la run ha passato il lavoro. */
+  async setNext(id: string, next: string): Promise<void> {
+    this.change(id, (r) => ({ ...r, next, updatedAt: now() }));
   }
 
   /** Fissa l'agente della run (al primo avvio). */

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -320,6 +320,89 @@ describe('server', () => {
     });
     expect((await runs.list()).length).toBe(before);
     expect((await runs.get(id))?.status).not.toBe('done');
+  });
+
+  it('chat essenziale: parte nella cartella dei progetti e passa il lavoro al progetto', async () => {
+    const { runs, hub } = (app as JekoApp).jeko;
+    const start = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/runs',
+        payload: { request: 'jeko', mode: 'checkpoint', direct: true, chat: true },
+      });
+    // Senza cartella dei progetti non si sa dove lavorare.
+    expect((await start()).statusCode).toBe(400);
+    const projectsDir = mkdtempSync(join(tmpdir(), 'jeko-progetti-'));
+    const nuovo = join(projectsDir, 'nuovo');
+    mkdirSync(nuovo);
+    await app.inject({ method: 'PUT', url: '/api/settings', payload: { projectsDir } });
+    const res = await start();
+    expect(res.statusCode).toBe(201);
+    const chat = res.json() as { id: string; cwd: string; chat: boolean; workflow: string };
+    expect(chat).toMatchObject({ cwd: projectsDir, chat: true, workflow: 'diretto' });
+
+    // Runner finto: riceve le risposte del server.
+    const sent: { type: string; [k: string]: unknown }[] = [];
+    const handlers: Record<string, (d?: unknown) => void> = {};
+    hub.attachRunner({
+      OPEN: 1,
+      readyState: 1,
+      send: (d) => void sent.push(JSON.parse(d) as (typeof sent)[number]),
+      close: () => undefined,
+      on: (event: string, fn: (d?: unknown) => void) => void (handlers[event] = fn),
+    });
+    const say = async (msg: object) => {
+      handlers['message']!(JSON.stringify(msg));
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    };
+    await say({ type: 'hello', runnerId: 'pc', version: '0', activeRuns: [] });
+    const open = async (path: string) => {
+      sent.length = 0;
+      handlers['message']!(
+        JSON.stringify({
+          type: 'chat.open',
+          requestId: randomUUID(),
+          runId: chat.id,
+          path,
+          request: 'Aggiungi il login',
+        }),
+      );
+      return vi.waitFor(() => {
+        const r = sent.find((m) => m.type === 'chat.opened');
+        expect(r).toBeDefined();
+        return r!;
+      });
+    };
+    expect(await open('relativa')).toHaveProperty('error');
+    const ok = await open(nuovo);
+    expect(ok).toMatchObject({ project: 'nuovo' });
+    // Progetto nuovo registrato, task nel progetto legato alla chat.
+    const projects = (await app.inject('/api/projects')).json() as { path: string }[];
+    expect(projects.map((p) => p.path)).toEqual([nuovo]);
+    const next = await runs.get(ok['runId'] as string);
+    expect(next).toMatchObject({
+      cwd: nuovo,
+      chat: true,
+      parent: chat.id,
+      request: 'Aggiungi il login',
+    });
+    expect((await runs.get(chat.id))?.next).toBe(next!.id);
+    // Un secondo passaggio dalla stessa chat no.
+    expect(await open(nuovo)).toHaveProperty('error');
+
+    // A fine turno la chat si chiude da sola.
+    const followUp = '00000000-0000-4000-8000-0000000000c1';
+    handlers['message']!(
+      JSON.stringify({
+        type: 'run.prompt',
+        runId: chat.id,
+        promptId: followUp,
+        prompt: { kind: 'ask', stepId: 'seguito', question: 'Altro?', required: false },
+      }),
+    );
+    await vi.waitFor(async () =>
+      expect((await runs.getPrompt(followUp))?.answer).toEqual({ kind: 'ask', value: null }),
+    );
   });
 
   it('con la sessione aperta fuori da Jeko il task è in pausa: si chiude ma non si continua', async () => {

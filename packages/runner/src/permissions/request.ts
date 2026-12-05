@@ -3,11 +3,14 @@ import { request as httpRequest } from 'node:http';
 import {
   APPROVAL_PATH,
   PROCESS_PATH,
+  PROJECT_PATH,
   type ApprovalRequest,
   type ApprovalResponse,
   type ClaudeDecision,
   type ProcessRequest,
   type ProcessResponse,
+  type ProjectRequest,
+  type ProjectResponse,
 } from './protocol.js';
 
 class Unauthorized extends Error {}
@@ -90,6 +93,16 @@ export async function requestDecision(
       await new Promise((r) => setTimeout(r, retryMs));
     }
   }
+}
+
+/** Chat essenziale: chiede al runner di passare il lavoro a un progetto; un solo tentativo. */
+export function requestProject(
+  opts: RequestOptions,
+  body: ProjectRequest,
+): Promise<ProjectResponse> {
+  return post<ProjectResponse>(opts.pipe, opts.token, PROJECT_PATH, body).catch((e: unknown) => {
+    throw e instanceof Unauthorized ? new Error('Jeko non riconosce questo turno') : e;
+  });
 }
 
 /** Chiede al runner di avviare un processo staccato; un solo tentativo (non si avvia due volte). */

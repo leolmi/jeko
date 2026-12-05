@@ -169,6 +169,7 @@ export class App {
     { initialValue: inject(Router).url },
   );
   protected readonly links: { path: string; section: string; icon: IconName; label: I18nKey }[] = [
+    { path: '/chat', section: 'chat', icon: 'forum', label: 'nav.chat' },
     { path: '/', section: 'projects', icon: 'folder', label: 'nav.projects' },
     { path: '/note', section: 'note', icon: 'lightbulb', label: 'nav.notes' },
     { path: '/workflow', section: 'workflow', icon: 'account_tree', label: 'nav.workflows' },
@@ -197,7 +198,8 @@ export class App {
 
   /** Sezione attiva: una delle pagine principali; i task, le chat e i nuovi progetti sono "projects". */
   protected readonly section = computed(
-    () => /^\/(workflow|statistiche|note|opzioni)(?=\/|$|\?)/.exec(this.url())?.[1] ?? 'projects',
+    () =>
+      /^\/(chat|workflow|statistiche|note|opzioni)(?=\/|$|\?)/.exec(this.url())?.[1] ?? 'projects',
   );
   protected readonly connection = computed(() =>
     this.i18n.t(

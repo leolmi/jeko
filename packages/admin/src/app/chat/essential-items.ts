@@ -1,0 +1,76 @@
+import {
+  DIRECT_FOLLOW_UP,
+  FINAL_STATUSES,
+  type PromptRecord,
+  type RunDetail,
+  type RunSummary,
+} from '@jeko/shared';
+import { buildTimeline } from './timeline';
+
+/** Cosa si vede della chat essenziale: messaggi, risposte, domande e cambi di progetto. */
+export type EssentialItem =
+  | { kind: 'user'; key: string; text: string }
+  | { kind: 'agent'; key: string; text: string }
+  /** Da qui il lavoro continua nel progetto (task a cui la chat l'ha passato). */
+  | { kind: 'switch'; key: string; runId: string; project: string }
+  | { kind: 'prompt'; key: string; runId: string; record: PromptRecord }
+  | { kind: 'error'; key: string; text: string };
+
+/**
+ * Task della chat in ordine: dalla radice, seguendo i passaggi di lavoro (`next`). Si ferma
+ * a un task che manca (eliminato) o già visto.
+ */
+export function chatChain(rootId: string | null, runs: RunSummary[]): RunSummary[] {
+  const byId = new Map(runs.map((r) => [r.id, r]));
+  const chain: RunSummary[] = [];
+  const seen = new Set<string>();
+  for (let id = rootId; id && !seen.has(id);) {
+    const run = byId.get(id);
+    if (!run) break;
+    chain.push(run);
+    seen.add(id);
+    id = run.next ?? null;
+  }
+  return chain;
+}
+
+/**
+ * Solo l'essenziale di un task: i messaggi dell'utente, le risposte di claude, le domande e gli
+ * errori. La richiesta di un task nato da un passaggio l'ha scritta claude: diventa il cambio
+ * di progetto.
+ */
+export function essentialItems(run: RunDetail, project: string): EssentialItem[] {
+  const out: EssentialItem[] = [];
+  const k = (key: string) => `${run.id}:${key}`;
+  for (const item of buildTimeline(run)) {
+    switch (item.kind) {
+      case 'request':
+        if (item.key === 'request' && run.parent)
+          out.push({ kind: 'switch', key: k(item.key), runId: run.id, project });
+        else out.push({ kind: 'user', key: k(item.key), text: item.text });
+        break;
+      case 'step':
+        if (item.output && (item.state === 'ok' || item.state === 'failed'))
+          out.push({ kind: 'agent', key: k(item.key), text: item.output });
+        break;
+      case 'prompt':
+        out.push({ kind: 'prompt', key: k(item.key), runId: run.id, record: item.record });
+        break;
+      case 'finished':
+        if (item.status === 'failed' && item.error)
+          out.push({ kind: 'error', key: k(item.key), text: item.error });
+        break;
+      default:
+        break;
+    }
+  }
+  return out;
+}
+
+/** Richiesta aperta del task: il messaggio seguente o una domanda di claude; null se nessuna. */
+export function pendingPrompt(run: RunDetail | undefined): PromptRecord | null {
+  if (!run || FINAL_STATUSES.includes(run.status)) return null;
+  const open = run.prompts.filter((p) => p.status === 'pending');
+  // Una domanda di claude viene prima del messaggio seguente (che arriva a fine turno).
+  return open.find((p) => p.prompt.stepId !== DIRECT_FOLLOW_UP) ?? open[0] ?? null;
+}

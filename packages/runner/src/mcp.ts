@@ -1,8 +1,25 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { ENV, MCP_SERVER_NAME, MCP_TOOL_NAME, PROCESS_TOOL_NAME } from './permissions/protocol.js';
-import { requestDecision, requestProcess, type RequestOptions } from './permissions/request.js';
+import {
+  ENV,
+  MCP_SERVER_NAME,
+  MCP_TOOL_NAME,
+  OPEN_PROJECT_TOOL_NAME,
+  PROCESS_TOOL_NAME,
+} from './permissions/protocol.js';
+import {
+  requestDecision,
+  requestProcess,
+  requestProject,
+  type RequestOptions,
+} from './permissions/request.js';
+
+const OPEN_PROJECT_DESCRIPTION =
+  "Chat essenziale di Jeko: passa il lavoro al progetto scelto dall'utente. Jeko registra il " +
+  'progetto se è nuovo (la cartella deve esistere) e apre un task nella sua cartella con la ' +
+  'richiesta data; questa chat si chiude. Usalo anche quando, lavorando a un progetto, ' +
+  "l'utente chiede esplicitamente di passare a un altro.";
 
 const PROCESS_DESCRIPTION =
   'Avvia un processo che deve restare attivo dopo la fine del turno (server di sviluppo, ' +
@@ -17,7 +34,10 @@ const PROCESS_DESCRIPTION =
  * è il `--permission-prompt-tool`: ogni richiesta di permesso va al runner. `start_process`
  * fa avviare al runner i processi che devono sopravvivere al turno.
  */
-export function createMcpServer(approval: RequestOptions): McpServer {
+export function createMcpServer(
+  approval: RequestOptions,
+  opts: { chat?: boolean } = {},
+): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: '0.1.0' });
 
   server.registerTool(
@@ -62,10 +82,46 @@ export function createMcpServer(approval: RequestOptions): McpServer {
     },
   );
 
+  if (opts.chat)
+    server.registerTool(
+      OPEN_PROJECT_TOOL_NAME,
+      {
+        description: OPEN_PROJECT_DESCRIPTION,
+        inputSchema: {
+          path: z.string().min(1).describe('Cartella del progetto, percorso assoluto'),
+          name: z.string().optional().describe('Nome del progetto (per uno nuovo)'),
+          request: z
+            .string()
+            .min(1)
+            .describe("Cosa vuole fare l'utente, completo: chi lo riceve non vede questa chat"),
+        },
+      },
+      async ({ path, name, request }) => {
+        try {
+          const r = await requestProject(approval, {
+            path,
+            request,
+            ...(name !== undefined && { name }),
+          });
+          const text =
+            `Lavoro passato al progetto ${r.project}: continua in un nuovo task nella sua ` +
+            'cartella, questa chat si chiude.' +
+            (r.queued ? ' Il task parte quando si chiude quello già aperto nel progetto.' : '');
+          return { content: [{ type: 'text', text }] };
+        } catch (e) {
+          const text = `Non riuscito: ${e instanceof Error ? e.message : String(e)}`;
+          return { content: [{ type: 'text', text }], isError: true };
+        }
+      },
+    );
+
   return server;
 }
 
 export async function startMcpStdio(env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  const server = createMcpServer({ pipe: env[ENV.pipe] ?? '', token: env[ENV.token] ?? '' });
+  const server = createMcpServer(
+    { pipe: env[ENV.pipe] ?? '', token: env[ENV.token] ?? '' },
+    { chat: env[ENV.chat] === '1' },
+  );
   await server.connect(new StdioServerTransport());
 }

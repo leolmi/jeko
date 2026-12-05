@@ -7,11 +7,17 @@ import type { ProcessStarter } from '../processes.js';
 import {
   APPROVAL_PATH,
   PROCESS_PATH,
+  PROJECT_PATH,
   type ApprovalRequest,
   type ApprovalResponse,
   type ClaudeDecision,
   type ProcessRequest,
+  type ProjectRequest,
+  type ProjectResponse,
 } from './protocol.js';
+
+/** Chat essenziale: passa il lavoro a un progetto (strumento `open_project`). */
+export type ProjectOpener = (req: ProjectRequest) => Promise<ProjectResponse>;
 
 /**
  * Decide una richiesta di permesso di claude (di solito: policy del workflow e, se serve,
@@ -30,6 +36,7 @@ interface Pending {
 interface Turn {
   authorize: Authorizer;
   startProcess: ProcessStarter | undefined;
+  openProject: ProjectOpener | undefined;
   requests: Map<string, Pending>;
 }
 
@@ -56,6 +63,19 @@ function isRequest(v: unknown): v is ApprovalRequest {
     typeof r.toolName === 'string' &&
     typeof r.input === 'object' &&
     r.input !== null
+  );
+}
+
+function isProjectRequest(v: unknown): v is ProjectRequest {
+  const r = v as Partial<ProjectRequest> | null;
+  return (
+    typeof r === 'object' &&
+    r !== null &&
+    typeof r.path === 'string' &&
+    r.path.trim().length > 0 &&
+    typeof r.request === 'string' &&
+    r.request.trim().length > 0 &&
+    (r.name === undefined || typeof r.name === 'string')
   );
 }
 
@@ -90,8 +110,8 @@ export class ApprovalEndpoint {
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(JSON.stringify(body));
       };
-      if (req.method !== 'POST' || (req.url !== APPROVAL_PATH && req.url !== PROCESS_PATH))
-        return reply(404);
+      const paths = [APPROVAL_PATH, PROCESS_PATH, PROJECT_PATH];
+      if (req.method !== 'POST' || !paths.includes(req.url ?? '')) return reply(404);
       const chunks: Buffer[] = [];
       let size = 0;
       req.on('data', (c: Buffer) => {
@@ -108,6 +128,15 @@ export class ApprovalEndpoint {
         }
         const auth = req.headers.authorization ?? '';
         const turn = this.findTurn(auth.startsWith('Bearer ') ? auth.slice(7) : '');
+        if (req.url === PROJECT_PATH) {
+          if (!isProjectRequest(body)) return reply(400);
+          if (!turn) return reply(401);
+          if (!turn.openProject) return reply(501, { error: 'Disponibile solo nella chat' });
+          return void turn.openProject(body).then(
+            (r) => reply(200, r),
+            (e: unknown) => reply(500, { error: e instanceof Error ? e.message : String(e) }),
+          );
+        }
         if (req.url === PROCESS_PATH) {
           if (!isProcessRequest(body)) return reply(400);
           if (!turn) return reply(401);
@@ -132,14 +161,16 @@ export class ApprovalEndpoint {
 
   /**
    * Registra un turno (con il suo token, se lo si riaggancia dopo un riavvio); `dispose` lo
-   * toglie (le richieste successive ricevono 401). `startProcess` serve a `start_process`.
+   * toglie (le richieste successive ricevono 401). `startProcess` serve a `start_process`,
+   * `openProject` a `open_project` (chat essenziale).
    */
   register(
     authorize: Authorizer,
     token: string = randomUUID() + randomBytes(16).toString('hex'),
     startProcess?: ProcessStarter,
+    openProject?: ProjectOpener,
   ): { token: string; dispose: () => void } {
-    this.turns.set(token, { authorize, startProcess, requests: new Map() });
+    this.turns.set(token, { authorize, startProcess, openProject, requests: new Map() });
     return { token, dispose: () => this.turns.delete(token) };
   }
 

@@ -1,0 +1,313 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import {
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { DIRECT_FOLLOW_UP, FINAL_STATUSES, type Answer, type RunDetail } from '@jeko/shared';
+import { I18n } from '../core/i18n';
+import { Projects } from '../core/projects';
+import { Realtime } from '../core/realtime';
+import { named, Runs } from '../core/runs';
+import { storage } from '../core/storage';
+import { Icon } from '../ui/icon';
+import { Md } from '../ui/md';
+import { chatChain, essentialItems, pendingPrompt } from './essential-items';
+import { PromptCard } from './prompt-card';
+
+const ROOT_KEY = 'chat';
+
+/**
+ * Chat essenziale: si parte chiedendo il progetto, claude lo capisce e passa il lavoro a un
+ * task nella sua cartella. Si vedono solo i messaggi, le risposte e le domande.
+ */
+@Component({
+  selector: 'jk-essential-chat',
+  imports: [FormsModule, RouterLink, Icon, Md, PromptCard],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'relative flex h-full flex-col' },
+  template: `
+    @if (chain().length) {
+      <button
+        type="button"
+        class="jk-btn-ghost absolute top-3 right-4 z-10 bg-bg/80"
+        [disabled]="resetting()"
+        (click)="newIdea()"
+      >
+        <jk-icon name="add" [size]="18" />
+        {{ i18n.t('chat.newIdea') }}
+      </button>
+    }
+    <div #scroller class="min-h-0 flex-1 overflow-y-auto">
+      <ol class="mx-auto flex max-w-3xl flex-col gap-5 px-6 pt-16 pb-8 text-base leading-relaxed">
+        <li>
+          <p class="text-fg">{{ i18n.t('chat.start') }}</p>
+        </li>
+        @for (item of items(); track item.key) {
+          <li>
+            @switch (item.kind) {
+              @case ('user') {
+                <div class="flex justify-end">
+                  <p
+                    class="max-w-[85%] rounded-2xl rounded-br-md bg-subtle px-4 py-2.5 whitespace-pre-wrap"
+                  >
+                    {{ item.text }}
+                  </p>
+                </div>
+              }
+              @case ('agent') {
+                <jk-md class="text-base" [text]="item.text" />
+              }
+              @case ('switch') {
+                <div class="flex items-center gap-3 text-sm text-muted">
+                  <span class="h-px flex-1 bg-line"></span>
+                  <jk-icon name="arrow_forward" [size]="16" class="text-faint" />
+                  <a class="hover:text-fg hover:underline" [routerLink]="['/runs', item.runId]">{{
+                    item.project
+                  }}</a>
+                  <span class="h-px flex-1 bg-line"></span>
+                </div>
+              }
+              @case ('prompt') {
+                @if (item.record.status === 'pending') {
+                  <jk-prompt-card
+                    [record]="item.record"
+                    [busy]="sending()"
+                    [error]="failed()"
+                    (answer)="answer(item.runId, item.record.id, $event)"
+                  />
+                }
+              }
+              @case ('error') {
+                <p class="text-sm text-red-600 dark:text-red-400">{{ item.text }}</p>
+              }
+            }
+          </li>
+        }
+        @if (working(); as w) {
+          <li class="flex items-center gap-2 text-sm text-muted" aria-live="polite">
+            <span class="size-2 animate-pulse rounded-full bg-amber-500"></span>
+            {{ i18n.t(w === 'queued' ? 'chat.queued' : 'chat.working') }}
+          </li>
+        }
+      </ol>
+    </div>
+    <div class="mx-auto w-full max-w-3xl px-6 pb-6">
+      @if (error(); as e) {
+        <p class="mb-2 text-sm text-red-600 dark:text-red-400">{{ e }}</p>
+      }
+      <textarea
+        #box
+        rows="1"
+        class="block max-h-[40vh] w-full resize-none overflow-y-auto rounded-2xl border border-line bg-surface px-4 py-3 text-base leading-relaxed text-fg shadow-sm outline-none focus:border-faint disabled:opacity-60"
+        [attr.aria-label]="i18n.t('chat.input')"
+        [placeholder]="placeholder()"
+        [disabled]="!canWrite()"
+        [ngModel]="draft()"
+        (ngModelChange)="draft.set($event)"
+        (input)="fit()"
+        (keydown.enter)="onEnter($event)"
+      ></textarea>
+    </div>
+  `,
+})
+export class EssentialChat {
+  protected readonly i18n = inject(I18n);
+  private readonly http = inject(HttpClient);
+  private readonly runs = inject(Runs);
+  private readonly projects = inject(Projects);
+
+  /** Primo task della chat in corso; null = pagina vuota. */
+  private readonly root = signal<string | null>(storage.get(ROOT_KEY) || null);
+  /** Dettagli dei task della chat, per id. */
+  private readonly details = signal<Record<string, RunDetail>>({});
+  protected readonly draft = signal('');
+  protected readonly sending = signal(false);
+  protected readonly failed = signal(false);
+  protected readonly resetting = signal(false);
+  protected readonly error = signal<string | null>(null);
+  private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
+
+  protected readonly chain = computed(() => chatChain(this.root(), this.runs.list()));
+  /** Ultimo task della chat: quello che riceve i messaggi. */
+  private readonly head = computed(() => {
+    const run = this.chain().at(-1);
+    return run ? (this.details()[run.id] ?? null) : null;
+  });
+  protected readonly items = computed(() => {
+    const d = this.details();
+    return this.chain().flatMap((r) => {
+      const run = d[r.id];
+      if (!run) return [];
+      const project = this.projects.of(r)?.name ?? r.cwd ?? '';
+      return essentialItems(run, project);
+    });
+  });
+  private readonly pending = computed(() => pendingPrompt(this.head() ?? undefined));
+  /** Claude sta lavorando o il task aspetta che si liberi il progetto. */
+  protected readonly working = computed(() => {
+    const h = this.head();
+    if (!h || this.pending()) return null;
+    if (h.status === 'queued') return 'queued';
+    return h.status === 'running' ? 'running' : null;
+  });
+  /** Si scrive a pagina vuota, a chat chiusa (ne parte una nuova) o quando si aspetta un testo. */
+  protected readonly canWrite = computed(() => {
+    if (this.sending()) return false;
+    const h = this.head();
+    if (!h || FINAL_STATUSES.includes(h.status)) return !this.chain().length || !!h;
+    return this.pending()?.prompt.kind === 'ask';
+  });
+  protected readonly placeholder = computed(() => {
+    const h = this.head();
+    if (h && FINAL_STATUSES.includes(h.status)) return this.i18n.t('chat.closed');
+    return this.i18n.t('chat.placeholder');
+  });
+
+  constructor() {
+    effect(() => storage.set(ROOT_KEY, this.root() ?? ''));
+    // Carica i task della chat che mancano (anche quello nuovo dopo un passaggio).
+    effect(() => {
+      const ids = this.chain().map((r) => r.id);
+      const known = untracked(this.details);
+      for (const id of ids) if (!known[id]) this.load(id);
+    });
+
+    const rt = inject(Realtime);
+    const off = rt.on((msg) => {
+      if (!('runId' in msg)) return;
+      const r = this.details()[msg.runId];
+      if (!r) return;
+      switch (msg.type) {
+        case 'run.status':
+          return this.put({ ...r, status: msg.status, error: msg.error });
+        case 'run.event':
+          if (r.events.some((e) => e.seq === msg.record.seq)) return;
+          return this.put({ ...r, events: [...r.events, msg.record] });
+        case 'run.prompt': {
+          const others = r.prompts.filter((p) => p.id !== msg.prompt.id);
+          return this.put(named({ ...r, prompts: [...others, msg.prompt] }, msg.prompt));
+        }
+        default:
+          return;
+      }
+    });
+    const offReconnect = rt.onReconnect(() => {
+      for (const r of this.chain()) this.load(r.id);
+    });
+    inject(DestroyRef).onDestroy(() => {
+      off();
+      offReconnect();
+    });
+
+    afterRenderEffect(() => {
+      this.items();
+      this.working();
+      const el = this.scroller()?.nativeElement;
+      el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    });
+  }
+
+  private put(run: RunDetail): void {
+    this.details.update((d) => ({ ...d, [run.id]: run }));
+  }
+
+  private load(id: string): void {
+    this.http.get<RunDetail>(`/api/runs/${id}`).subscribe({
+      next: (r) => this.put(r),
+      error: () => undefined,
+    });
+  }
+
+  /** Il riquadro cresce verso l'alto con il testo, fino al massimo del CSS. */
+  protected fit(): void {
+    const el = this.box()?.nativeElement;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }
+
+  protected onEnter(e: Event): void {
+    const k = e as KeyboardEvent;
+    if (k.shiftKey || k.isComposing) return;
+    k.preventDefault();
+    this.send();
+  }
+
+  private send(): void {
+    const text = this.draft().trim();
+    if (!text || !this.canWrite()) return;
+    const h = this.head();
+    const p = this.pending();
+    const done = () => {
+      this.sending.set(false);
+      this.draft.set('');
+      queueMicrotask(() => {
+        this.fit();
+        this.box()?.nativeElement.focus();
+      });
+    };
+    const fail = (e: unknown) => {
+      this.sending.set(false);
+      this.error.set(e instanceof HttpErrorResponse ? (e.error?.message ?? e.message) : String(e));
+    };
+    this.sending.set(true);
+    this.error.set(null);
+    if (h && p) {
+      this.runs.continue(h.id, p.id, text).subscribe({ next: done, error: fail });
+      return;
+    }
+    // Pagina vuota o chat chiusa: ne parte una nuova.
+    this.runs.start({ request: text, mode: 'checkpoint', direct: true, chat: true }).subscribe({
+      next: (run) => {
+        this.details.set({});
+        this.root.set(run.id);
+        done();
+      },
+      error: fail,
+    });
+  }
+
+  protected answer(runId: string, promptId: string, answer: Answer): void {
+    this.sending.set(true);
+    this.failed.set(false);
+    this.http.post(`/api/runs/${runId}/prompts/${promptId}`, answer).subscribe({
+      next: () => this.sending.set(false),
+      error: () => {
+        this.sending.set(false);
+        this.failed.set(true);
+      },
+    });
+  }
+
+  /** Nuova idea: chiude il task in corso (se lavora, dopo conferma) e torna alla pagina vuota. */
+  protected newIdea(): void {
+    const h = this.head();
+    const clear = () => {
+      this.resetting.set(false);
+      this.root.set(null);
+      this.details.set({});
+      this.error.set(null);
+    };
+    if (!h || FINAL_STATUSES.includes(h.status)) return clear();
+    const p = this.pending();
+    this.resetting.set(true);
+    if (p?.prompt.kind === 'ask' && p.prompt.stepId === DIRECT_FOLLOW_UP) {
+      this.runs.continue(h.id, p.id, null).subscribe({ next: clear, error: clear });
+      return;
+    }
+    if (!globalThis.confirm(this.i18n.t('chat.newIdea.confirm'))) return this.resetting.set(false);
+    this.http.post(`/api/runs/${h.id}/cancel`, {}).subscribe({ next: clear, error: clear });
+  }
+}

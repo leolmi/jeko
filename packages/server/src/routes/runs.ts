@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import {
   AnswerSchema,
+  chatWorkflow,
   DIRECT_FOLLOW_UP,
   DIRECT_WORKFLOW,
   directWorkflow,
@@ -64,9 +65,31 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
       },
     },
     async (req, reply) => {
-      const { version, direct, agent: choice, from, attachments: sent, ...body } = req.body;
+      const { version, direct, agent: choice, from, attachments: sent, chat, ...body } = req.body;
       const files = attachments.resolve(sent ?? []);
       if (!files) return reply.code(400).send({ message: 'Allegato non trovato' });
+      // Chat essenziale: task diretto nella cartella dei progetti, con la guida e l'elenco.
+      if (chat) {
+        const dir = (await settings.get()).projectsDir;
+        if (!dir)
+          return reply
+            .code(400)
+            .send({ message: 'Imposta nelle Opzioni la cartella dei progetti' });
+        const definition = chatWorkflow(await projects.list());
+        const run = await runs.create({
+          request: body.request,
+          mode: body.mode,
+          cwd: dir,
+          ...(choice && { agent: choice }),
+          workflow: definition.name,
+          version: definition.version,
+          definition,
+          chat: true,
+        });
+        await runs.setAttachments(run.id, adopt(run.id, files));
+        await hub.start();
+        return reply.code(201).send((await runs.get(run.id))!);
+      }
       const project = await projects.byPath(req.body.cwd);
       // Ragionamento e modello: quelli del task, campo per campo, su quelli del progetto.
       const rest = { ...body, agent: { ...project?.agent, ...choice } };
