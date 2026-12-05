@@ -157,6 +157,24 @@ export const ExternalSessionSchema = Type.Object({
 });
 export type ExternalSession = Static<typeof ExternalSessionSchema>;
 
+/**
+ * Messaggio in coda di un task diretto al lavoro: parte da solo quando il task torna in attesa.
+ * Uno solo per task: i messaggi messi in coda dopo si aggiungono a questo.
+ */
+export const QueuedMessageSchema = Type.Object({
+  text: Type.String(),
+  attachments: Type.Optional(Attachments),
+  at: Timestamp,
+});
+export type QueuedMessage = Static<typeof QueuedMessageSchema>;
+
+/** Messaggio da mettere in coda in un task diretto. */
+export const EnqueueMessageSchema = Type.Object(
+  { value: Type.String({ minLength: 1, pattern: '\\S' }), attachments: Type.Optional(Attachments) },
+  { additionalProperties: false },
+);
+export type EnqueueMessage = Static<typeof EnqueueMessageSchema>;
+
 export const RunnerToServerSchema = Type.Union([
   Type.Object({
     type: Type.Literal('hello'),
@@ -543,6 +561,8 @@ export const RunSummarySchema = Type.Object({
   agent: Type.Optional(AgentChoiceSchema),
   /** Sessione aperta fuori da Jeko: il task è in pausa finché non la si riprende. */
   external: Type.Optional(ExternalSessionSchema),
+  /** Task diretto: messaggio in coda, inviato quando il task torna in attesa. */
+  queued: Type.Optional(QueuedMessageSchema),
   /** Allegati della richiesta, se ce ne sono. */
   attachments: Type.Optional(Attachments),
   /** Task della chat essenziale (anche quelli a cui la chat ha passato il lavoro). */
@@ -629,6 +649,8 @@ export type AdminMessage =
   | { type: 'run.path'; runId: string; path: StepMark[] }
   /** Sessione del task aperta fuori da Jeko (pausa), o ripresa (null). */
   | { type: 'run.external'; runId: string; external: ExternalSession | null }
+  /** Messaggio in coda del task cambiato (null: inviato o tolto). */
+  | { type: 'run.queued'; runId: string; queued: QueuedMessage | null }
   /** Un workflow di creazione ha aggiunto un progetto. */
   | { type: 'project.added'; project: Project }
   /** Task conclusi eliminati dall'utente. */

@@ -99,11 +99,13 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
               : i18n.t(
                   followUp()
                     ? 'composer.continue.placeholder'
-                    : fork()
-                      ? 'composer.fork.placeholder'
-                      : closed()
-                        ? 'composer.closed.placeholder'
-                        : 'composer.placeholder',
+                    : working()
+                      ? 'composer.queue.placeholder'
+                      : fork()
+                        ? 'composer.fork.placeholder'
+                        : closed()
+                          ? 'composer.closed.placeholder'
+                          : 'composer.placeholder',
                   { name: project()!.name }
                 )
         "
@@ -120,28 +122,28 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
           [options]="modes()"
           [value]="followRun()?.mode ?? mode()"
           (valueChange)="mode.set($event)"
-          [disabled]="!!followUp()"
-          [attr.title]="followUp() ? i18n.t('composer.fromTask') : null"
+          [disabled]="inTask()"
+          [attr.title]="inTask() ? i18n.t('composer.fromTask') : null"
         />
         <!-- Workflow del task: parte da quello predefinito del progetto, o la richiesta libera. -->
         <jk-workflow-choice
           [options]="workflowOptions()"
           [preset]="projectWorkflow()"
-          [value]="followUp() || fork() ? DIRECT : workflow()"
+          [value]="inTask() || fork() ? DIRECT : workflow()"
           (valueChange)="pickWorkflow($event)"
-          [disabled]="!!followUp() || !!fork()"
-          [title]="followUp() || fork() ? i18n.t('composer.fromTask') : ''"
+          [disabled]="inTask() || !!fork()"
+          [title]="inTask() || fork() ? i18n.t('composer.fromTask') : ''"
           (opened)="workflows.reload()"
         />
         <!-- Vuoti, valgono quelli del progetto; continuando, quelli del task. -->
         <jk-agent-choice
           [up]="true"
-          [inherited]="followUp() ? undefined : project()?.agent"
+          [inherited]="inTask() ? undefined : project()?.agent"
           [defaultModel]="defaultModel()"
-          [value]="followUp() ? (followRun()?.agent ?? {}) : agent()"
+          [value]="inTask() ? (followRun()?.agent ?? {}) : agent()"
           (valueChange)="agent.set($event)"
-          [disabled]="!!followUp()"
-          [attr.title]="followUp() ? i18n.t('composer.fromTask') : null"
+          [disabled]="inTask()"
+          [attr.title]="inTask() ? i18n.t('composer.fromTask') : null"
         />
         <!-- Collega file del PC: il dialogo si apre col runner, i file restano dove sono. -->
         <button
@@ -161,6 +163,8 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
             <span class="text-red-600 dark:text-red-400">{{ attachError() }}</span>
           } @else if (!rt.runner().connected) {
             {{ i18n.t('composer.queued') }}
+          } @else if (working()) {
+            {{ i18n.t('composer.queue.hint') }}
           } @else if (busy() && !followUp()) {
             {{ i18n.t('composer.busy') }}
           } @else {
@@ -179,7 +183,7 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
             i18n.t(
               followUp() || (fork() && !busy())
                 ? 'composer.continue'
-                : busy()
+                : busy() || working()
                   ? 'composer.enqueue'
                   : 'composer.send'
             )
@@ -295,11 +299,19 @@ export class TaskComposer {
     const path = this.project()?.path;
     return f && path && f.cwd?.toLowerCase() === path.toLowerCase() ? f : null;
   });
-  /** Il task che si sta continuando: modalità e modello mostrati sono i suoi. */
-  protected readonly followRun = computed(() => {
-    const f = this.followUp();
-    return f ? (this.runs.list().find((r) => r.id === f.runId) ?? null) : null;
+  /** Task diretto del progetto aperto in pagina, al lavoro: il messaggio va nella sua coda. */
+  protected readonly working = computed(() => {
+    const w = this.runs.working();
+    const path = this.project()?.path;
+    return w && path && w.cwd?.toLowerCase() === path.toLowerCase() ? w : null;
   });
+  /** Il task che si sta continuando (o in cui si mette in coda): modalità e modello sono i suoi. */
+  protected readonly followRun = computed(() => {
+    const id = this.followUp()?.runId ?? this.working()?.runId;
+    return id ? (this.runs.list().find((r) => r.id === id) ?? null) : null;
+  });
+  /** Si scrive dentro un task aperto (messaggio seguente o in coda): non se ne avvia uno nuovo. */
+  protected readonly inTask = computed(() => !!this.followUp() || !!this.working());
   /** In pagina c'è un task chiuso del progetto: scrivendo se ne avvia uno nuovo. */
   protected readonly closed = computed(() => {
     const c = this.runs.closed();
@@ -310,7 +322,7 @@ export class TaskComposer {
   protected readonly fork = computed(() => (this.closed()?.fork ? this.closed() : null));
   /** Modalità mostrata in alto: continuando, è quella del task (sempre diretto). */
   protected readonly isDirect = computed(
-    () => !!this.followUp() || !!this.fork() || this.workflow() === DIRECT_WORKFLOW,
+    () => this.inTask() || !!this.fork() || this.workflow() === DIRECT_WORKFLOW,
   );
   protected readonly tone = computed(() => (this.isDirect() ? TONES.direct : TONES.plan));
   protected readonly sending = signal(false);
@@ -477,6 +489,18 @@ export class TaskComposer {
       this.runs.continue(f.runId, f.promptId, request, files).subscribe({
         next: () => {
           this.notes.linkRun(p.id, f.runId);
+          done();
+        },
+        error,
+      });
+      return;
+    }
+    // Task diretto al lavoro: il messaggio aspetta in coda la fine del turno.
+    const w = this.working();
+    if (w) {
+      this.runs.enqueue(w.runId, request, files).subscribe({
+        next: () => {
+          this.notes.linkRun(p.id, w.runId);
           done();
         },
         error,

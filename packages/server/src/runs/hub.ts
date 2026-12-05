@@ -17,6 +17,7 @@ import {
   type AdminMessage,
   type AgentInfo,
   type Answer,
+  type Attachment,
   type Check,
   type ContextInventory,
   type ExternalSession,
@@ -63,6 +64,8 @@ const PROCESSES_TIMEOUT_MS = 60_000;
 const LIMITS_TIMEOUT_MS = 90_000;
 
 export type AnswerOutcome = 'ok' | 'not-found' | 'already-answered' | 'wrong-kind' | 'external';
+/** `sent`: il task era già in attesa e il messaggio è partito subito. */
+export type EnqueueOutcome = 'queued' | 'sent' | 'not-found' | 'closed' | 'external';
 
 /**
  * Collega il runner (nello stesso processo) con le run salvate e con le pagine admin aperte.
@@ -349,6 +352,44 @@ export class RunnerHub {
     return 'ok';
   }
 
+  /**
+   * Mette un messaggio in coda in un task diretto ancora aperto: parte da solo quando il task
+   * torna in attesa del messaggio seguente (subito, se lo è già). Gli allegati sono già del task.
+   */
+  async enqueue(runId: string, text: string, attachments: Attachment[]): Promise<EnqueueOutcome> {
+    const run = await this.runs.get(runId);
+    if (!run) return 'not-found';
+    if (run.workflow !== DIRECT_WORKFLOW || FINAL_STATUSES.includes(run.status) || run.next)
+      return 'closed';
+    if (run.external) return 'external';
+    const queued = await this.runs.enqueue(runId, text, attachments);
+    this.broadcast({ type: 'run.queued', runId, queued });
+    return (await this.flushQueued(runId)) ? 'sent' : 'queued';
+  }
+
+  /** Toglie il messaggio in coda (l'utente ci ha ripensato); false se non c'era. */
+  async unqueue(runId: string): Promise<boolean> {
+    if (!(await this.runs.takeQueued(runId))) return false;
+    this.broadcast({ type: 'run.queued', runId, queued: null });
+    return true;
+  }
+
+  /** Se il task è in attesa del messaggio seguente e ne ha uno in coda, lo manda. */
+  private async flushQueued(runId: string): Promise<boolean> {
+    const promptId = this.runs.pendingFollowUp(runId);
+    const run = await this.runs.get(runId);
+    if (!promptId || !run?.queued || run.external || run.next) return false;
+    const queued = await this.runs.takeQueued(runId);
+    if (!queued) return false;
+    this.broadcast({ type: 'run.queued', runId, queued: null });
+    const answer: Answer = {
+      kind: 'ask',
+      value: queued.text,
+      ...(queued.attachments?.length && { attachments: queued.attachments }),
+    };
+    return (await this.answer(runId, promptId, answer)) === 'ok';
+  }
+
   async cancel(runId: string): Promise<boolean> {
     const run = await this.runs.get(runId);
     if (!run || FINAL_STATUSES.includes(run.status)) return false;
@@ -492,7 +533,9 @@ export class RunnerHub {
     await this.setStatus(run.id, 'waiting');
     // Chat che ha passato il lavoro a un progetto: finito il turno, si chiude da sola.
     if (run.next && msg.prompt.kind === 'ask' && msg.prompt.stepId === DIRECT_FOLLOW_UP)
-      await this.answer(run.id, record.id, { kind: 'ask', value: null });
+      return void (await this.answer(run.id, record.id, { kind: 'ask', value: null }));
+    // Finito il turno, parte il messaggio messo in coda nel frattempo.
+    await this.flushQueued(run.id);
   }
 
   /**
@@ -644,7 +687,11 @@ export class RunnerHub {
     await this.runs.setStatus(runId, status, error);
     this.broadcast({ type: 'run.status', runId, status, error });
     // Task chiuso: la sessione non è più di Jeko, la pausa non ha più senso.
-    if (FINAL_STATUSES.includes(status)) await this.setExternal(runId, null);
+    if (FINAL_STATUSES.includes(status)) {
+      await this.setExternal(runId, null);
+      // Il messaggio in coda non ha più dove andare.
+      await this.unqueue(runId);
+    }
     await this.sendPath(runId);
   }
 

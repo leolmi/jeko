@@ -308,6 +308,37 @@ import { AttachmentPreview } from '../workspace/attachment-preview';
               }
             </li>
           }
+          @if (r.queued; as q) {
+            <!-- Messaggio in coda: parte da solo quando claude finisce il turno. -->
+            <li class="flex flex-col items-end gap-1">
+              <div
+                class="max-w-[85%] rounded-2xl rounded-br-md border border-dashed border-accent px-4 py-2.5"
+              >
+                <p class="text-sm leading-relaxed whitespace-pre-wrap">{{ q.text }}</p>
+              </div>
+              @if (q.attachments; as files) {
+                <jk-attachment-chips
+                  class="justify-end"
+                  [items]="files"
+                  [url]="attachmentUrl"
+                  (opened)="preview.set($event)"
+                />
+              }
+              <div class="flex items-center gap-2 text-xs text-muted">
+                <jk-icon name="hourglass" [size]="14" class="text-faint" />
+                <span>{{ i18n.t('thread.queued') }}</span>
+                <button
+                  type="button"
+                  class="jk-btn-ghost px-2 py-1 text-xs"
+                  [disabled]="unqueuing()"
+                  (click)="unqueue(r.id)"
+                >
+                  <jk-icon name="close" [size]="14" />
+                  {{ i18n.t('thread.queued.remove') }}
+                </button>
+              </div>
+            </li>
+          }
           @if (followUp(); as p) {
             <li class="mt-2 flex items-center gap-3 text-xs text-muted">
               <span class="h-px flex-1 bg-line"></span>
@@ -499,6 +530,7 @@ export class Thread {
     return (this.followUp() && !r.external) || this.final() ? r.id : null;
   });
   protected readonly resuming = signal(false);
+  protected readonly unqueuing = signal(false);
 
   constructor() {
     if (!this.notes.loaded()) this.notes.load();
@@ -525,6 +557,12 @@ export class Thread {
     });
     effect(() => {
       const r = this.run();
+      const working =
+        !!r && this.direct() && !FINAL_STATUSES.includes(r.status) && !r.next && !this.followUp();
+      this.runs.working.set(working ? { runId: r.id, cwd: r.cwd } : null);
+    });
+    effect(() => {
+      const r = this.run();
       if (!r || !FINAL_STATUSES.includes(r.status)) return this.runs.closed.set(null);
       // Si continua da un task diretto se claude ha avuto almeno un turno (c'è la sessione).
       const session = r.events.some((e) => e.event.type === 'state' && !!e.event.state.sessionId);
@@ -543,6 +581,10 @@ export class Thread {
         case 'run.external': {
           const { external: _, ...rest } = r;
           return this.run.set(msg.external ? { ...rest, external: msg.external } : rest);
+        }
+        case 'run.queued': {
+          const { queued: _, ...rest } = r;
+          return this.run.set(msg.queued ? { ...rest, queued: msg.queued } : rest);
         }
         case 'run.event':
           if (r.events.some((e) => e.seq === msg.record.seq)) return;
@@ -566,11 +608,12 @@ export class Thread {
       offReconnect();
       this.runs.followUp.set(null);
       this.runs.closed.set(null);
+      this.runs.working.set(null);
     });
 
     // Resta in fondo al filo quando arriva qualcosa di nuovo.
     afterRenderEffect(() => {
-      this.timeline();
+      void [this.timeline(), this.run()?.queued];
       const el = this.scroller()?.nativeElement;
       el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     });
@@ -630,6 +673,21 @@ export class Thread {
         const error = e instanceof HttpErrorResponse ? (e.error?.message ?? e.message) : String(e);
         globalThis.alert(this.i18n.t('thread.external.failed', { error }));
       },
+    });
+  }
+
+  /** Toglie il messaggio in coda; se la chat è vuota, il testo torna lì da correggere. */
+  protected unqueue(runId: string): void {
+    const text = this.run()?.queued?.text;
+    const p = this.project();
+    if (this.unqueuing()) return;
+    this.unqueuing.set(true);
+    this.runs.unqueue(runId).subscribe({
+      next: () => {
+        this.unqueuing.set(false);
+        if (text && p && !this.projects.drafts()[p.id]?.trim()) this.projects.setDraft(p.id, text);
+      },
+      error: () => this.unqueuing.set(false),
     });
   }
 

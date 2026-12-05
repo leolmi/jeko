@@ -12,6 +12,7 @@ import {
   type ExternalSession,
   type Prompt,
   type PromptRecord,
+  type QueuedMessage,
   type RunDetail,
   type RunEvent,
   type RunEventRecord,
@@ -48,10 +49,11 @@ export interface NewRun {
 
 const ATTACHMENTS = 'attachments';
 
-/** Allegati del task: della richiesta e dei messaggi inviati dopo. */
+/** Allegati del task: della richiesta, dei messaggi inviati dopo e di quello in coda. */
 const allAttachments = (r: RunFile): Attachment[] => [
   ...(r.attachments ?? []),
   ...r.prompts.flatMap((p) => (p.answer?.kind === 'ask' ? (p.answer.attachments ?? []) : [])),
+  ...(r.queued?.attachments ?? []),
 ];
 
 const isDir = (path: string) => {
@@ -329,6 +331,37 @@ export class RunStore {
     return true;
   }
 
+  /**
+   * Aggiunge un messaggio alla coda del task: se ce n'è già uno, si unisce a quello (testi
+   * separati da una riga vuota, allegati in fila). Null se la run non c'è.
+   */
+  async enqueue(
+    id: string,
+    text: string,
+    attachments: Attachment[],
+  ): Promise<QueuedMessage | null> {
+    const run = this.runs.get(id);
+    if (!run) return null;
+    const prev = run.queued;
+    const all = [...(prev?.attachments ?? []), ...attachments];
+    const queued: QueuedMessage = {
+      text: prev ? `${prev.text}\n\n${text}` : text,
+      ...(all.length && { attachments: all }),
+      at: now(),
+    };
+    this.write({ ...run, queued, updatedAt: now() });
+    return queued;
+  }
+
+  /** Toglie il messaggio in coda e lo restituisce; null se non c'era. */
+  async takeQueued(id: string): Promise<QueuedMessage | null> {
+    const run = this.runs.get(id);
+    if (!run?.queued) return null;
+    const { queued, ...rest } = run;
+    this.write({ ...rest, updatedAt: now() });
+    return queued;
+  }
+
   /** Chat essenziale: il task a cui la run ha passato il lavoro. */
   async setNext(id: string, next: string): Promise<void> {
     this.change(id, (r) => ({ ...r, next, updatedAt: now() }));
@@ -407,6 +440,14 @@ export class RunStore {
       prompts: r.prompts.map((p) => (p.id === promptId ? { ...record, answeredAt: now() } : p)),
     }));
     return record;
+  }
+
+  /** Richiesta del messaggio seguente in attesa (task diretto); null se non c'è. */
+  pendingFollowUp(runId: string): string | null {
+    const p = this.runs
+      .get(runId)
+      ?.prompts.find((x) => x.status === 'pending' && x.prompt.stepId === DIRECT_FOLLOW_UP);
+    return p?.id ?? null;
   }
 
   async pendingCount(runId: string): Promise<number> {

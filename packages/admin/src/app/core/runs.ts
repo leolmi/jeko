@@ -42,6 +42,11 @@ export class Runs {
    * da questo se `fork` (task diretto con una sessione di claude).
    */
   readonly closed = signal<{ id: string; cwd: string | null; fork: boolean } | null>(null);
+  /**
+   * Task diretto aperto nella pagina, al lavoro (non in attesa del messaggio seguente): il
+   * composer mette il messaggio nella sua coda invece di avviare un task nuovo.
+   */
+  readonly working = signal<{ runId: string; cwd: string | null } | null>(null);
 
   constructor() {
     const rt = inject(Realtime);
@@ -60,6 +65,16 @@ export class Runs {
             if (r.id !== runId) return r;
             const { external: _, ...rest } = r;
             return external ? { ...rest, external } : rest;
+          }),
+        );
+      }
+      if (msg.type === 'run.queued') {
+        const { runId, queued } = msg;
+        return this.list.update((runs) =>
+          runs.map((r) => {
+            if (r.id !== runId) return r;
+            const { queued: _, ...rest } = r;
+            return queued ? { ...rest, queued } : rest;
           }),
         );
       }
@@ -98,6 +113,26 @@ export class Runs {
   ): Observable<unknown> {
     const answer: Answer = { kind: 'ask', value, ...(attachments.length && { attachments }) };
     return this.http.post(`/api/runs/${runId}/prompts/${promptId}`, answer);
+  }
+
+  /**
+   * Messaggio in coda nel task diretto al lavoro: parte quando il task torna in attesa
+   * (`sent` se lo era già). Si unisce a quello già in coda, se c'è.
+   */
+  enqueue(
+    runId: string,
+    value: string,
+    attachments: Attachment[] = [],
+  ): Observable<{ sent: boolean }> {
+    return this.http.post<{ sent: boolean }>(`/api/runs/${runId}/queue`, {
+      value,
+      ...(attachments.length && { attachments }),
+    });
+  }
+
+  /** Toglie il messaggio in coda del task. */
+  unqueue(runId: string): Observable<unknown> {
+    return this.http.delete(`/api/runs/${runId}/queue`);
   }
 
   /** Nuova sessione nel task diretto in attesa: il task resta lo stesso. */

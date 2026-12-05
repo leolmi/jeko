@@ -5,6 +5,7 @@ import {
   DIRECT_FOLLOW_UP,
   DIRECT_WORKFLOW,
   directWorkflow,
+  EnqueueMessageSchema,
   FINAL_STATUSES,
   folderKey,
   Id,
@@ -163,6 +164,58 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
             .code(409)
             .send({ message: 'Sessione aperta fuori da Jeko: riprendila prima di continuare' });
       }
+    },
+  );
+
+  // Messaggio in coda di un task diretto al lavoro: parte quando il task torna in attesa.
+  app.post(
+    '/api/runs/:id/queue',
+    {
+      schema: {
+        params: RunParams,
+        body: EnqueueMessageSchema,
+        response: {
+          200: Type.Object({ sent: Type.Boolean() }),
+          400: Message,
+          409: Message,
+        },
+      },
+    },
+    async (req, reply) => {
+      const run = await runs.get(req.params.id);
+      if (!run) return reply.callNotFound();
+      if (run.workflow !== DIRECT_WORKFLOW || FINAL_STATUSES.includes(run.status) || run.next)
+        return reply.code(409).send({ message: 'Il task non accetta altri messaggi' });
+      const files = attachments.resolve(req.body.attachments ?? []);
+      if (!files) return reply.code(400).send({ message: 'Allegato non trovato' });
+      const outcome = await hub.enqueue(
+        run.id,
+        req.body.value.trim(),
+        files.length ? adopt(run.id, files) : [],
+      );
+      switch (outcome) {
+        case 'queued':
+        case 'sent':
+          return { sent: outcome === 'sent' };
+        case 'not-found':
+          return reply.callNotFound();
+        case 'closed':
+          return reply.code(409).send({ message: 'Il task non accetta altri messaggi' });
+        case 'external':
+          return reply
+            .code(409)
+            .send({ message: 'Sessione aperta fuori da Jeko: riprendila prima di continuare' });
+      }
+    },
+  );
+
+  app.delete(
+    '/api/runs/:id/queue',
+    { schema: { params: RunParams, response: { 204: Type.Null() } } },
+    async (req, reply) => {
+      if (!(await runs.get(req.params.id))) return reply.callNotFound();
+      await hub.unqueue(req.params.id);
+      return reply.code(204).send(null);
     },
   );
 

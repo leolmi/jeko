@@ -322,6 +322,78 @@ describe('server', () => {
     expect((await runs.get(id))?.status).not.toBe('done');
   });
 
+  it('mette in coda i messaggi di un task diretto al lavoro e li manda a fine turno', async () => {
+    const { runs, hub } = (app as JekoApp).jeko;
+    const start = (payload: object) => app.inject({ method: 'POST', url: '/api/runs', payload });
+    const { id } = (
+      await start({ request: 'ciao', mode: 'headless', cwd: 'C:/dev/coda', direct: true })
+    ).json() as { id: string };
+    const enqueue = (value: string) =>
+      app.inject({ method: 'POST', url: `/api/runs/${id}/queue`, payload: { value } });
+    const before = (await runs.list()).length;
+
+    // Al lavoro: i messaggi aspettano, uniti in uno solo, e nessun task nuovo.
+    expect((await enqueue('primo')).json()).toEqual({ sent: false });
+    expect((await enqueue('secondo')).json()).toEqual({ sent: false });
+    expect((await runs.get(id))?.queued?.text).toBe('primo\n\nsecondo');
+    expect((await runs.list()).length).toBe(before);
+
+    // Si può togliere, e rimettere.
+    expect((await app.inject({ method: 'DELETE', url: `/api/runs/${id}/queue` })).statusCode).toBe(
+      204,
+    );
+    expect((await runs.get(id))?.queued).toBeUndefined();
+    await enqueue('terzo');
+
+    // A fine turno parte da solo come messaggio seguente.
+    const sent: { type: string; [k: string]: unknown }[] = [];
+    const handlers: Record<string, (d?: unknown) => void> = {};
+    hub.attachRunner({
+      OPEN: 1,
+      readyState: 1,
+      send: (d) => void sent.push(JSON.parse(d) as (typeof sent)[number]),
+      close: () => undefined,
+      on: (event: string, fn: (d?: unknown) => void) => void (handlers[event] = fn),
+    });
+    handlers['message']!(
+      JSON.stringify({ type: 'hello', runnerId: 'pc', version: '0', activeRuns: [id] }),
+    );
+    const p1 = '00000000-0000-4000-8000-0000000000d1';
+    const follow = { kind: 'ask', stepId: 'seguito', question: 'Altro?', required: false };
+    handlers['message']!(
+      JSON.stringify({ type: 'run.prompt', runId: id, promptId: p1, prompt: follow }),
+    );
+    await vi.waitFor(async () =>
+      expect((await runs.getPrompt(p1))?.answer).toEqual({ kind: 'ask', value: 'terzo' }),
+    );
+    expect((await runs.get(id))?.queued).toBeUndefined();
+    expect(sent.some((m) => m.type === 'run.answer' && m['promptId'] === p1)).toBe(true);
+
+    // Già in attesa: il messaggio parte subito.
+    const p2 = '00000000-0000-4000-8000-0000000000d2';
+    await runs.addPrompt(id, p2, follow as never);
+    expect((await enqueue('subito')).json()).toEqual({ sent: true });
+    expect((await runs.getPrompt(p2))?.answer).toEqual({ kind: 'ask', value: 'subito' });
+
+    // Un task con un workflow non ha coda di messaggi.
+    await app.inject({
+      method: 'POST',
+      url: '/api/workflows',
+      payload: {
+        yaml: `name: coda-dev\nkind: develop\nversion: 1\nsteps:\n  - id: a\n    type: check\n    expect: 'true'\n`,
+      },
+    });
+    const flow = (
+      await start({ request: 'x', mode: 'headless', cwd: 'C:/dev/coda2', workflow: 'coda-dev' })
+    ).json() as { id: string };
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/runs/${flow.id}/queue`,
+      payload: { value: 'no' },
+    });
+    expect(res.statusCode).toBe(409);
+  });
+
   it('chat essenziale: parte nella cartella dei progetti e passa il lavoro al progetto', async () => {
     const { runs, hub } = (app as JekoApp).jeko;
     const start = () =>
