@@ -68,6 +68,15 @@ describe('chatChain', () => {
     expect(chatChain(ID(4), [summary(ID(1))])).toEqual([]);
   });
 
+  it('una nuova sessione azzera la chat: si vede da lì in poi', () => {
+    const runs = [
+      summary(ID(1), { next: ID(2) }),
+      summary(ID(2), { parent: ID(1), next: ID(3) }),
+      summary(ID(3), { parent: ID(2), blank: true }),
+    ];
+    expect(chatChain(ID(1), runs).map((r) => r.id)).toEqual([ID(3)]);
+  });
+
   it('non gira in tondo', () => {
     const runs = [summary(ID(1), { next: ID(2) }), summary(ID(2), { next: ID(1) })];
     expect(chatChain(ID(1), runs)).toHaveLength(2);

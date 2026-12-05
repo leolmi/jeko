@@ -127,7 +127,13 @@ export async function durableTurn(o: DurableTurnOptions): Promise<TurnOutput> {
 
   try {
     for (;;) {
-      if (o.signal?.aborted) return { ok: false, output: 'Turno annullato' };
+      // Con la sessione: un turno interrotto (task diretto) lascia continuare la conversazione.
+      if (o.signal?.aborted)
+        return {
+          ok: false,
+          output: 'Turno interrotto',
+          ...(meta.sessionId !== undefined && { sessionId: meta.sessionId }),
+        };
       const last = meta.attempts.at(-1);
       if (last) {
         pump(last.n);

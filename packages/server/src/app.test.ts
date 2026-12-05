@@ -462,6 +462,29 @@ describe('server', () => {
     // Un secondo passaggio dalla stessa chat no.
     expect(await open(nuovo)).toHaveProperty('error');
 
+    // Nuova sessione: dalla chat iniziale no (nessun progetto), dal task nel progetto sì.
+    const renew = async (runId: string) => {
+      sent.length = 0;
+      handlers['message']!(JSON.stringify({ type: 'chat.renew', requestId: randomUUID(), runId }));
+      return vi.waitFor(() => {
+        const r = sent.find((m) => m.type === 'chat.opened');
+        expect(r).toBeDefined();
+        return r!;
+      });
+    };
+    const chat3 = (await start()).json() as { id: string };
+    expect(await renew(chat3.id)).toHaveProperty('error');
+    const fresh = await renew(next!.id);
+    expect(fresh).toMatchObject({ project: 'nuovo' });
+    expect(await runs.get(fresh['runId'] as string)).toMatchObject({
+      cwd: nuovo,
+      chat: true,
+      blank: true,
+      parent: next!.id,
+      request: '',
+    });
+    expect((await runs.get(next!.id))?.next).toBe(fresh['runId']);
+
     // A fine turno la chat si chiude da sola.
     const followUp = '00000000-0000-4000-8000-0000000000c1';
     handlers['message']!(

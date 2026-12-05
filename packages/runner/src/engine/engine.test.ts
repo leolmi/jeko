@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   runWorkflow,
+  TurnSwitch,
   type AgentRequest,
   type AgentResult,
   type Host,
@@ -417,6 +418,28 @@ steps:
       ['diretto-2', 'sess'],
     ]);
     expect(out.state.steps['diretto']).toEqual({ ok: false, output: 'You’ve hit your limit' });
+  });
+
+  it('nel task diretto un turno interrotto non chiude il task: si continua nella sessione', async () => {
+    const turns = new TurnSwitch();
+    expect(turns.interrupt()).toBe(false);
+    let n = 0;
+    const f = fakeHost({
+      answers: ['continua', ''],
+      agent: async (req) => {
+        if (++n > 1) return { ok: true, output: 'fatto', sessionId: 'sess' };
+        expect(turns.interrupt()).toBe(true);
+        expect(req.signal?.aborted).toBe(true);
+        return { ok: false, output: 'Turno interrotto', sessionId: 'sess' };
+      },
+    });
+    const out = await runWorkflow(
+      { runId: 'r6', workflow: directWorkflow(), request: 'x', mode: 'checkpoint', turns },
+      f.host,
+    );
+    expect(out.status).toBe('done');
+    expect(f.agentCalls.map((c) => c.sessionId)).toEqual([undefined, 'sess']);
+    expect(turns.interrupt()).toBe(false);
   });
 
   it('nel task diretto una nuova sessione azzera quella di claude senza copiare l’origine', async () => {

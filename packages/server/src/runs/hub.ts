@@ -423,6 +423,15 @@ export class RunnerHub {
     return true;
   }
 
+  /** Task diretto al lavoro: ferma il turno di claude, il task torna ad aspettare un messaggio. */
+  async interrupt(runId: string): Promise<boolean> {
+    const run = await this.runs.get(runId);
+    if (!run || run.status !== 'running' || run.workflow !== DIRECT_WORKFLOW || !this.runner)
+      return false;
+    this.sendRunner({ type: 'run.interrupt', runId });
+    return true;
+  }
+
   // ---------- messaggi dal runner ----------
 
   private async onRunnerMessage(socket: RunnerSocket, raw: unknown): Promise<void> {
@@ -453,6 +462,8 @@ export class RunnerHub {
         return this.onPrompt(msg);
       case 'chat.open':
         return this.onChatOpen(msg);
+      case 'chat.renew':
+        return this.onChatRenew(msg);
       case 'app.update':
         return this.onAppUpdate(msg);
       case 'checks':
@@ -616,6 +627,41 @@ export class RunnerHub {
     });
     await this.runs.setNext(run.id, next.id);
     // Le pagine scoprono il task nuovo (e il legame) rileggendo l'elenco.
+    this.broadcast({ type: 'run.status', runId: next.id, status: 'queued', error: null });
+    await this.pump(false);
+    const queued = (await this.runs.get(next.id))?.status === 'queued';
+    reply({ runId: next.id, project: project.name, queued });
+  }
+
+  /**
+   * Chat essenziale: nuova sessione chiesta dall'utente. Si apre un task diretto vuoto nello
+   * stesso progetto, che aspetta il primo messaggio; questo si chiude a fine turno e la chat
+   * riparte da quello.
+   */
+  private async onChatRenew(msg: Extract<RunnerToServer, { type: 'chat.renew' }>) {
+    const reply = (r: { runId?: string; project?: string; queued?: boolean; error?: string }) =>
+      void this.sendRunner({ type: 'chat.opened', requestId: msg.requestId, ...r });
+    const run = await this.runs.get(msg.runId);
+    if (!run?.chat || FINAL_STATUSES.includes(run.status))
+      return reply({ error: 'Non è un task aperto della chat' });
+    if (run.next) return reply({ error: 'Il lavoro è già passato a un altro task' });
+    // Solo i task nati da un passaggio lavorano in un progetto; la chat iniziale no.
+    const project = run.parent && run.cwd ? await this.projects.byPath(run.cwd) : null;
+    if (!project) return reply({ error: 'Nessun progetto in lavorazione: scegline prima uno' });
+    const definition = directWorkflow();
+    const next = await this.runs.create({
+      workflow: definition.name,
+      version: definition.version,
+      definition,
+      request: '',
+      blank: true,
+      mode: run.mode,
+      cwd: project.path,
+      ...(project.agent && { agent: project.agent }),
+      chat: true,
+      parent: run.id,
+    });
+    await this.runs.setNext(run.id, next.id);
     this.broadcast({ type: 'run.status', runId: next.id, status: 'queued', error: null });
     await this.pump(false);
     const queued = (await this.runs.get(next.id))?.status === 'queued';

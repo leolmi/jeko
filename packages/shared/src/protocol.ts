@@ -276,6 +276,16 @@ export const RunnerToServerSchema = Type.Union([
     workflow: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
   }),
   /**
+   * Chat essenziale: l'utente chiede una nuova sessione (strumento `new_session`). Il server apre
+   * un task vuoto nello stesso progetto, che aspetta il primo messaggio; questo si chiude a fine
+   * turno. Risposta: `chat.opened`.
+   */
+  Type.Object({
+    type: Type.Literal('chat.renew'),
+    requestId: Type.String({ minLength: 1 }),
+    runId: Type.String({ minLength: 1 }),
+  }),
+  /**
    * Chat essenziale: controlla se c'è una nuova versione di Jeko e, con `install`, la installa;
    * l'app si riavvia alla fine del turno (strumenti `check_update` e `install_update`).
    */
@@ -335,6 +345,8 @@ export const ServerToRunnerSchema = Type.Union([
     answer: AnswerSchema,
   }),
   Type.Object({ type: Type.Literal('run.cancel'), runId: Type.String() }),
+  /** Task diretto: ferma il turno di claude in corso; il task resta aperto. */
+  Type.Object({ type: Type.Literal('run.interrupt'), runId: Type.String() }),
   /** Rifai le verifiche dell'ambiente e rimandale. */
   Type.Object({ type: Type.Literal('checks.request') }),
   /**
@@ -411,7 +423,7 @@ export const ServerToRunnerSchema = Type.Union([
     runId: Type.String({ minLength: 1 }),
     stop: Type.Boolean(),
   }),
-  /** Esito di `chat.open`: il task che continua il lavoro e il nome del progetto, o l'errore. */
+  /** Esito di `chat.open` e `chat.renew`: il task che continua il lavoro e il nome del progetto, o l'errore. */
   Type.Object({
     type: Type.Literal('chat.opened'),
     requestId: Type.String({ minLength: 1 }),

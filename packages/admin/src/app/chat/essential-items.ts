@@ -18,9 +18,16 @@ export type EssentialItem =
 
 /**
  * Task della chat in ordine: dalla radice, seguendo i passaggi di lavoro (`next`). Si ferma
- * a un task che manca (eliminato) o già visto.
+ * a un task che manca (eliminato) o già visto. Una nuova sessione (task vuoto nato da un
+ * passaggio) azzera la chat: si vede da lì in poi.
  */
 export function chatChain(rootId: string | null, runs: RunSummary[]): RunSummary[] {
+  const chain = fullChain(rootId, runs);
+  for (let i = chain.length - 1; i > 0; i--) if (chain[i]!.blank) return chain.slice(i);
+  return chain;
+}
+
+function fullChain(rootId: string | null, runs: RunSummary[]): RunSummary[] {
   const byId = new Map(runs.map((r) => [r.id, r]));
   const chain: RunSummary[] = [];
   const seen = new Set<string>();

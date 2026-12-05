@@ -74,12 +74,14 @@ export const APPROVAL_PATH = '/approval';
 export const PROCESS_PATH = '/process';
 export const PROJECT_PATH = '/project';
 export const UPDATE_PATH = '/update';
+export const RENEW_PATH = '/renew';
 export const MCP_SERVER_NAME = 'jeko';
 export const MCP_TOOL_NAME = 'approve';
 export const PROCESS_TOOL_NAME = 'start_process';
 export const OPEN_PROJECT_TOOL_NAME = 'open_project';
 export const CHECK_UPDATE_TOOL_NAME = 'check_update';
 export const INSTALL_UPDATE_TOOL_NAME = 'install_update';
+export const NEW_SESSION_TOOL_NAME = 'new_session';
 export const PERMISSION_PROMPT_TOOL = `mcp__${MCP_SERVER_NAME}__${MCP_TOOL_NAME}`;
 export const START_PROCESS_TOOL = `mcp__${MCP_SERVER_NAME}__${PROCESS_TOOL_NAME}`;
 /** Strumento con cui claude fa domande all'utente: passa sempre da Jeko. */

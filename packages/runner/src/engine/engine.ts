@@ -143,6 +143,29 @@ export interface RunOptions {
   forkSession?: string;
   /** Annulla la run: si ferma prima del passo successivo o mentre attende l'utente. */
   signal?: AbortSignal;
+  /** Task diretto: interrompe il turno in corso; il task resta aperto in attesa di un messaggio. */
+  turns?: TurnSwitch;
+}
+
+/** Interruttore del turno di claude in corso, per fermarlo senza chiudere il task. */
+export class TurnSwitch {
+  private current: AbortController | null = null;
+
+  begin(): AbortSignal {
+    this.current = new AbortController();
+    return this.current.signal;
+  }
+
+  end(): void {
+    this.current = null;
+  }
+
+  /** False se non c'è un turno in corso. */
+  interrupt(): boolean {
+    if (!this.current) return false;
+    this.current.abort();
+    return true;
+  }
 }
 
 export interface RunOutcome {
@@ -352,32 +375,38 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
       const n = state.turns ?? 0;
       state.turns = n + 1;
       const hash = createHash('sha256').update(instructions).digest('hex').slice(0, 8);
-      const res = await host.agent({
-        stepId: step.id,
-        instructions,
-        turnKey: `${step.id}-${n}-${hash}`,
-        ...(opts.signal && { signal: opts.signal }),
-        ...(cwd !== undefined && { cwd }),
-        ...(step.tools && { tools: step.tools }),
-        ...(effort && { effort }),
-        ...(model && { model }),
-        // Senza sessione propria, il primo turno copia quella del task da cui si continua
-        // (non dopo una nuova sessione chiesta dall'utente).
-        ...(state.sessionId !== undefined
-          ? { sessionId: state.sessionId }
-          : opts.forkSession !== undefined &&
-            !state.renewed && { sessionId: opts.forkSession, fork: true }),
-        gates: { policies: wf.policies ?? [], mode },
-        authorize: async (call) => {
-          const { actions, command } = classifyTool(call, local(cwd));
-          return authorize(step.id, actions, command);
-        },
-        // In headless la run si ferma solo ai gate `always`: claude decide da sé.
-        ...(mode !== 'headless' && {
-          askUser: (q: AgentQuestion) => host.ask({ stepId: step.id, required: false, ...q }),
-        }),
-        onActivity: (a) => emit({ type: 'agent.activity', stepId: step.id, ...a }),
-      });
+      // Task diretto: il turno si può interrompere da solo, senza annullare la run.
+      const turn = wf.name === DIRECT_WORKFLOW ? opts.turns?.begin() : undefined;
+      const signal =
+        turn && opts.signal ? AbortSignal.any([opts.signal, turn]) : (turn ?? opts.signal);
+      const res = await host
+        .agent({
+          stepId: step.id,
+          instructions,
+          turnKey: `${step.id}-${n}-${hash}`,
+          ...(signal && { signal }),
+          ...(cwd !== undefined && { cwd }),
+          ...(step.tools && { tools: step.tools }),
+          ...(effort && { effort }),
+          ...(model && { model }),
+          // Senza sessione propria, il primo turno copia quella del task da cui si continua
+          // (non dopo una nuova sessione chiesta dall'utente).
+          ...(state.sessionId !== undefined
+            ? { sessionId: state.sessionId }
+            : opts.forkSession !== undefined &&
+              !state.renewed && { sessionId: opts.forkSession, fork: true }),
+          gates: { policies: wf.policies ?? [], mode },
+          authorize: async (call) => {
+            const { actions, command } = classifyTool(call, local(cwd));
+            return authorize(step.id, actions, command);
+          },
+          // In headless la run si ferma solo ai gate `always`: claude decide da sé.
+          ...(mode !== 'headless' && {
+            askUser: (q: AgentQuestion) => host.ask({ stepId: step.id, required: false, ...q }),
+          }),
+          onActivity: (a) => emit({ type: 'agent.activity', stepId: step.id, ...a }),
+        })
+        .finally(() => turn && opts.turns?.end());
       if (res.sessionId) state.sessionId = res.sessionId;
       if (res.usage) {
         usage = addUsage(usage, res.usage);

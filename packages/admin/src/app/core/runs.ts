@@ -140,6 +140,11 @@ export class Runs {
     return this.http.post(`/api/runs/${runId}/renew`, {});
   }
 
+  /** Ferma il turno di claude del task diretto al lavoro: il task resta aperto. */
+  interrupt(runId: string): Observable<unknown> {
+    return this.http.post(`/api/runs/${runId}/interrupt`, {});
+  }
+
   /** Riprende in Jeko la sessione aperta fuori; `closed` se non esisteva più (task chiuso). */
   resumeSession(runId: string): Observable<{ closed: boolean }> {
     return this.http.post<{ closed: boolean }>(`/api/runs/${runId}/session/resume`, {});

@@ -18,7 +18,7 @@ import {
   type TaskProcess,
   type UsageLimits,
 } from '@jeko/shared';
-import { runWorkflow, type Host } from './engine/engine.js';
+import { runWorkflow, TurnSwitch, type Host } from './engine/engine.js';
 import type { Assistant, ContextProbe } from './agents/driver.js';
 import type { FilePicker } from './file-picker.js';
 import type { FolderPicker } from './folder-picker.js';
@@ -97,6 +97,8 @@ interface Pending {
 
 interface Session {
   controller: AbortController;
+  /** Turno di claude in corso, da interrompere senza annullare la run. */
+  turns: TurnSwitch;
   pending: Map<string, Pending>;
   done: Promise<unknown>;
 }
@@ -289,6 +291,9 @@ export class RunnerClient {
           error: 'Run annullata',
         });
       }
+      case 'run.interrupt':
+        // Nessun turno in corso (già finito): non c'è niente da fermare.
+        return void this.sessions.get(msg.runId)?.turns.interrupt();
       case 'checks.request':
         return this.sendChecks();
       case 'agents.config':
@@ -567,6 +572,15 @@ export class RunnerClient {
     }));
   }
 
+  /** Chat essenziale: il server apre una nuova sessione vuota nello stesso progetto. */
+  private renewChat(runId: string): Promise<ProjectResponse> {
+    return this.askServer(CHAT_OPEN_TIMEOUT_MS, (requestId) => ({
+      type: 'chat.renew',
+      requestId,
+      runId,
+    }));
+  }
+
   /** Chat essenziale: il server controlla gli aggiornamenti e, se chiesto, li installa. */
   private updateApp(runId: string, req: UpdateRequest): Promise<UpdateResponse> {
     return this.askServer(UPDATE_TIMEOUT_MS, (requestId) => ({
@@ -583,6 +597,7 @@ export class RunnerClient {
     if (this.sessions.has(start.runId)) return;
     const session: Session = {
       controller: new AbortController(),
+      turns: new TurnSwitch(),
       pending: new Map(),
       done: Promise.resolve(),
     };
@@ -625,6 +640,7 @@ export class RunnerClient {
         chat: {
           openProject: (req) => this.openProject(start.runId, req),
           update: (req) => this.updateApp(start.runId, req),
+          newSession: () => this.renewChat(start.runId),
         },
       });
     } catch (e) {
@@ -646,6 +662,7 @@ export class RunnerClient {
         request: start.request,
         mode: start.mode,
         signal: session.controller.signal,
+        turns: session.turns,
         ...(start.inputs && { inputs: start.inputs }),
         ...(start.state && { state: start.state }),
         ...(start.settings && { settings: start.settings }),

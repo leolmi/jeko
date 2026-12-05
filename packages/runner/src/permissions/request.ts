@@ -4,6 +4,7 @@ import {
   APPROVAL_PATH,
   PROCESS_PATH,
   PROJECT_PATH,
+  RENEW_PATH,
   UPDATE_PATH,
   type ApprovalRequest,
   type ApprovalResponse,
@@ -104,6 +105,13 @@ export function requestProject(
   body: ProjectRequest,
 ): Promise<ProjectResponse> {
   return post<ProjectResponse>(opts.pipe, opts.token, PROJECT_PATH, body).catch((e: unknown) => {
+    throw e instanceof Unauthorized ? new Error('Jeko non riconosce questo turno') : e;
+  });
+}
+
+/** Chat essenziale: chiede al runner una nuova sessione nello stesso progetto; un solo tentativo. */
+export function requestRenew(opts: RequestOptions): Promise<ProjectResponse> {
+  return post<ProjectResponse>(opts.pipe, opts.token, RENEW_PATH, {}).catch((e: unknown) => {
     throw e instanceof Unauthorized ? new Error('Jeko non riconosce questo turno') : e;
   });
 }

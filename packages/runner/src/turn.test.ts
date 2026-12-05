@@ -130,7 +130,7 @@ describe('turno di claude staccato', () => {
     const started = Date.now();
     const p = turn({ signal: controller.signal });
     setTimeout(() => controller.abort(), 300);
-    expect(await p).toEqual({ ok: false, output: 'Turno annullato' });
+    expect(await p).toMatchObject({ ok: false, output: 'Turno interrotto' });
     expect(Date.now() - started).toBeLessThan(8000);
   });
 });

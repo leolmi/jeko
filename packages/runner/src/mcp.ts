@@ -7,6 +7,7 @@ import {
   INSTALL_UPDATE_TOOL_NAME,
   MCP_SERVER_NAME,
   MCP_TOOL_NAME,
+  NEW_SESSION_TOOL_NAME,
   OPEN_PROJECT_TOOL_NAME,
   PROCESS_TOOL_NAME,
   type UpdateResponse,
@@ -15,6 +16,7 @@ import {
   requestDecision,
   requestProcess,
   requestProject,
+  requestRenew,
   requestUpdate,
   type RequestOptions,
 } from './permissions/request.js';
@@ -50,6 +52,12 @@ const OPEN_PROJECT_DESCRIPTION =
   'progetto se è nuovo (la cartella deve esistere) e apre un task nella sua cartella con la ' +
   'richiesta data, diretto o con il workflow indicato; questa chat si chiude. Usalo anche quando, lavorando a un progetto, ' +
   "l'utente chiede esplicitamente di passare a un altro.";
+
+const NEW_SESSION_DESCRIPTION =
+  "Chat essenziale di Jeko: nuova sessione sullo stesso progetto. Usalo quando l'utente chiede " +
+  'di passare a una nuova sessione (anche a parole, es. «nuova sessione», «ripartiamo da ' +
+  'zero»). Jeko azzera la chat e apre un task vuoto nella cartella del progetto, che aspetta il ' +
+  "messaggio dell'utente; questa sessione si chiude a fine turno. Dopo rispondi con una sola riga.";
 
 const PROCESS_DESCRIPTION =
   'Avvia un processo che deve restare attivo dopo la fine del turno (server di sviluppo, ' +
@@ -169,6 +177,25 @@ export function createMcpServer(
             ': continua in un nuovo task nella sua ' +
             'cartella, questa chat si chiude.' +
             (r.queued ? ' Il task parte quando si chiude quello già aperto nel progetto.' : '');
+          return { content: [{ type: 'text', text }] };
+        } catch (e) {
+          const text = `Non riuscito: ${e instanceof Error ? e.message : String(e)}`;
+          return { content: [{ type: 'text', text }], isError: true };
+        }
+      },
+    );
+
+  if (opts.chat)
+    server.registerTool(
+      NEW_SESSION_TOOL_NAME,
+      { description: NEW_SESSION_DESCRIPTION, inputSchema: {} },
+      async () => {
+        try {
+          const r = await requestRenew(approval);
+          const text =
+            `Nuova sessione aperta sul progetto ${r.project}: la chat riparte da lì, questa ` +
+            'sessione si chiude.' +
+            (r.queued ? ' Parte appena si chiude questo turno.' : '');
           return { content: [{ type: 'text', text }] };
         } catch (e) {
           const text = `Non riuscito: ${e instanceof Error ? e.message : String(e)}`;

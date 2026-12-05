@@ -8,6 +8,7 @@ import {
   APPROVAL_PATH,
   PROCESS_PATH,
   PROJECT_PATH,
+  RENEW_PATH,
   UPDATE_PATH,
   type ApprovalRequest,
   type ApprovalResponse,
@@ -27,6 +28,8 @@ export interface ChatTools {
   openProject: ProjectOpener;
   /** Controlla gli aggiornamenti di Jeko ed eventualmente li installa. */
   update: (req: UpdateRequest) => Promise<UpdateResponse>;
+  /** Nuova sessione nello stesso progetto: la chat riparte da un task vuoto. */
+  newSession: () => Promise<ProjectResponse>;
 }
 
 /**
@@ -126,7 +129,7 @@ export class ApprovalEndpoint {
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(JSON.stringify(body));
       };
-      const paths = [APPROVAL_PATH, PROCESS_PATH, PROJECT_PATH, UPDATE_PATH];
+      const paths = [APPROVAL_PATH, PROCESS_PATH, PROJECT_PATH, UPDATE_PATH, RENEW_PATH];
       if (req.method !== 'POST' || !paths.includes(req.url ?? '')) return reply(404);
       const chunks: Buffer[] = [];
       let size = 0;
@@ -158,6 +161,14 @@ export class ApprovalEndpoint {
           if (!turn) return reply(401);
           if (!turn.chat) return reply(501, { error: 'Disponibile solo nella chat' });
           return void turn.chat.update(body).then(
+            (r) => reply(200, r),
+            (e: unknown) => reply(500, { error: e instanceof Error ? e.message : String(e) }),
+          );
+        }
+        if (req.url === RENEW_PATH) {
+          if (!turn) return reply(401);
+          if (!turn.chat) return reply(501, { error: 'Disponibile solo nella chat' });
+          return void turn.chat.newSession().then(
             (r) => reply(200, r),
             (e: unknown) => reply(500, { error: e instanceof Error ? e.message : String(e) }),
           );

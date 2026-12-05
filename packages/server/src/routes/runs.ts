@@ -445,4 +445,12 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
     }
     return reply.code(202).send();
   });
+
+  // Task diretto al lavoro: ferma il turno di claude, il task resta aperto.
+  app.post('/api/runs/:id/interrupt', { schema: { params: RunParams } }, async (req, reply) => {
+    if (!(await runs.get(req.params.id))) return reply.callNotFound();
+    if (!(await hub.interrupt(req.params.id)))
+      return reply.code(409).send({ message: 'Il task non sta lavorando' });
+    return reply.code(202).send();
+  });
 };

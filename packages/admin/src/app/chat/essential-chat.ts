@@ -56,7 +56,7 @@ const ROOT_KEY = 'chat';
     <div #scroller class="min-h-0 flex-1 overflow-y-auto">
       <ol class="mx-auto flex max-w-3xl flex-col gap-5 px-6 pt-16 pb-8 text-base leading-relaxed">
         <li>
-          <p class="text-fg">{{ i18n.t('chat.start') }}</p>
+          <p class="text-fg">{{ startText() }}</p>
         </li>
         @for (item of items(); track item.key) {
           <li>
@@ -111,14 +111,31 @@ const ROOT_KEY = 'chat';
       @if (error(); as e) {
         <p class="mb-2 text-sm text-red-600 dark:text-red-400">{{ e }}</p>
       }
-      @if (project(); as p) {
-        <p class="mb-2 flex items-center gap-1.5 px-1 text-sm text-muted" [title]="p.path">
-          <jk-icon name="folder" [size]="16" class="text-faint" />
-          {{ i18n.t('chat.project') }}
-          <a class="font-medium text-fg hover:underline" [routerLink]="['/runs', p.runId]">{{
-            p.name
-          }}</a>
-        </p>
+      @if (project() || working() === 'running') {
+        <div class="mb-2 flex min-h-7 items-center gap-3 px-1 text-sm text-muted">
+          @if (project(); as p) {
+            <p class="flex min-w-0 items-center gap-1.5" [title]="p.path">
+              <jk-icon name="folder" [size]="16" class="text-faint" />
+              {{ i18n.t('chat.project') }}
+              <a
+                class="truncate font-medium text-fg hover:underline"
+                [routerLink]="['/runs', p.runId]"
+                >{{ p.name }}</a
+              >
+            </p>
+          }
+          @if (working() === 'running') {
+            <button
+              type="button"
+              class="ml-auto flex items-center gap-1 rounded-full border border-line px-3 py-1 hover:border-faint hover:text-fg disabled:opacity-60"
+              [disabled]="stopping()"
+              (click)="stop()"
+            >
+              <jk-icon name="stop" [size]="16" />
+              {{ i18n.t('chat.stop') }}
+            </button>
+          }
+        </div>
       }
       <textarea
         #box
@@ -149,6 +166,8 @@ export class EssentialChat {
   protected readonly sending = signal(false);
   protected readonly failed = signal(false);
   protected readonly resetting = signal(false);
+  /** Interruzione chiesta, finché il turno non si ferma. */
+  protected readonly stopping = signal(false);
   protected readonly error = signal<string | null>(null);
   private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
@@ -176,13 +195,19 @@ export class EssentialChat {
     if (h.status === 'queued') return 'queued';
     return h.status === 'running' ? 'running' : null;
   });
-  /** Progetto su cui si lavora: quello dell'ultimo task, dopo il primo passaggio. */
+  /** Progetto su cui si lavora: quello dell'ultimo task, se nato da un passaggio. */
   protected readonly project = computed(() => {
-    const chain = this.chain();
-    const run = chain.at(-1);
-    if (!run || chain.length < 2) return null;
+    const run = this.chain().at(-1);
+    if (!run?.parent) return null;
     const path = run.cwd ?? '';
     return { name: this.projects.of(run)?.name ?? path, path, runId: run.id };
+  });
+  /** Prima riga: la domanda sul progetto o, dopo una nuova sessione, da dove ripartire. */
+  protected readonly startText = computed(() => {
+    const first = this.chain()[0];
+    if (!first?.blank || !first.parent) return this.i18n.t('chat.start');
+    const name = this.projects.of(first)?.name ?? first.cwd ?? '';
+    return this.i18n.t('chat.fresh', { name });
   });
   /** Frase di attesa mostrata mentre claude lavora: una a caso, cambiata ogni tanto. */
   private readonly phrase = signal(-1);
@@ -237,6 +262,11 @@ export class EssentialChat {
     inject(DestroyRef).onDestroy(() => {
       off();
       offReconnect();
+    });
+
+    // Il pulsante di stop torna attivo al turno seguente.
+    effect(() => {
+      if (this.working() !== 'running') untracked(() => this.stopping.set(false));
     });
 
     // A ogni attesa una frase nuova, poi un'altra ogni qualche secondo finché dura.
@@ -317,6 +347,21 @@ export class EssentialChat {
         done();
       },
       error: fail,
+    });
+  }
+
+  /** Ferma il ragionamento in corso: il task resta aperto e aspetta il messaggio seguente. */
+  protected stop(): void {
+    const h = this.head();
+    if (!h) return;
+    this.stopping.set(true);
+    this.runs.interrupt(h.id).subscribe({
+      error: (e: unknown) => {
+        this.stopping.set(false);
+        this.error.set(
+          e instanceof HttpErrorResponse ? (e.error?.message ?? e.message) : String(e),
+        );
+      },
     });
   }
 
