@@ -150,12 +150,13 @@ const ROOT_KEY = 'chat';
           @if (working() === 'running') {
             <button
               type="button"
-              class="ml-auto flex items-center gap-1 rounded-full border border-line px-3 py-1 hover:border-faint hover:text-fg disabled:opacity-60"
+              class="ml-auto flex items-center rounded-full p-1 hover:text-fg disabled:opacity-60"
               [disabled]="stopping()"
+              [attr.aria-label]="i18n.t('chat.stop')"
+              [title]="i18n.t('chat.stop')"
               (click)="stop()"
             >
               <jk-icon name="stop" [size]="16" />
-              {{ i18n.t('chat.stop') }}
             </button>
           }
         </div>
