@@ -20,11 +20,23 @@ export const DIRECT_FOLLOW_UP = 'seguito';
  * quale progetto lavorare e passa il lavoro a un task diretto in quella cartella
  * (`mcp__jeko__open_project`). La guida va nel primo turno: la sessione la ricorda.
  */
-export function chatWorkflow(projects: { name: string; path: string }[]): Workflow {
-  const list = projects.length
-    ? // Le istruzioni sono un template: niente `{{` dai nomi.
-      projects.map((p) => `- ${p.name}: ${p.path}`.replaceAll('{{', '{ {')).join('\n')
-    : '(nessuno ancora)';
+export function chatWorkflow(
+  projects: { name: string; path: string }[],
+  workflows: Workflow[] = [],
+): Workflow {
+  // Le istruzioni sono un template: niente `{{` dai nomi.
+  const lines = (items: string[]) =>
+    items.length
+      ? items.map((s) => `- ${s}`.replaceAll('{{', '{ {')).join('\n')
+      : '(nessuno ancora)';
+  const list = lines(projects.map((p) => `${p.name}: ${p.path}`));
+  const kinds = { agent: 'claude', ask: 'domanda', gate: 'approvazione', check: 'controllo' };
+  const flows = lines(
+    workflows.map((w) => {
+      const steps = w.steps.map((s) => `${s.title ?? s.id} (${kinds[s.type]})`).join(' → ');
+      return `${w.name}${w.description ? `: ${w.description}` : ''}\n  passi: ${steps}`;
+    }),
+  );
   const guide = [
     'Sei la chat essenziale di Jeko. La cartella di lavoro è quella dei progetti: ogni sua',
     "sottocartella è un progetto. All'utente è già stato chiesto: «Con quale progetto vuoi",
@@ -32,6 +44,9 @@ export function chatWorkflow(projects: { name: string; path: string }[]): Workfl
     '',
     'Progetti registrati in Jeko:',
     list,
+    '',
+    'Workflow di sviluppo disponibili in Jeko:',
+    flows,
     '',
     'Regole:',
     "- Se l'utente indica un progetto dell'elenco (anche a parole, in modo approssimativo) o una",
@@ -41,6 +56,14 @@ export function chatWorkflow(projects: { name: string; path: string }[]): Workfl
     "- Nel campo `request` dello strumento scrivi cosa vuole fare l'utente, completo e con le sue",
     '  parole: chi lo riceve non vede questa conversazione. Se non ha ancora detto cosa fare,',
     '  scrivi che vuole lavorare al progetto e che va chiesto su cosa.',
+    "- Se l'utente chiede quali progetti ci sono, rispondi prima con quelli registrati in Jeko",
+    "  (dall'elenco sopra, per nome); solo dopo, se servono, aggiungi a parte le altre",
+    '  sottocartelle della cartella dei progetti. Poi chiedi con quale vuole lavorare.',
+    "- Se l'utente chiede di svolgere il lavoro con un workflow (anche a parole, in modo",
+    '  approssimativo), passa a mcp__jeko__open_project anche il campo `workflow` con il nome',
+    "  esatto dall'elenco sopra; se non è chiaro quale, chiedilo. Senza richiesta esplicita",
+    '  non indicare nessun workflow. Se chiede quali workflow ci sono, elencali per nome e',
+    '  descrizione; se chiede i passi di un workflow, descrivili in breve dalla riga «passi».',
     '- Se non è chiaro, chiedi con una domanda breve. Non lavorare ai file dei progetti da qui.',
     '- Dopo lo strumento rispondi con una sola riga (es. «Passo a <progetto>.»).',
     "- Risposte brevi ed essenziali, nella lingua dell'utente, senza dettagli tecnici.",

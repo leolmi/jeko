@@ -44,6 +44,8 @@ export interface ProjectRequest {
   name?: string;
   /** Cosa vuole fare l'utente: la richiesta del task nel progetto. */
   request: string;
+  /** Workflow con cui lavorare (nome); senza, un task diretto. */
+  workflow?: string;
 }
 
 export interface ProjectResponse {

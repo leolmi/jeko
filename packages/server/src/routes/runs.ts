@@ -75,7 +75,13 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
           return reply
             .code(400)
             .send({ message: 'Imposta nelle Opzioni la cartella dei progetti' });
-        const definition = chatWorkflow(await projects.list());
+        const flows = [];
+        for (const w of await workflows.list())
+          if (w.kind === 'develop') {
+            const def = await workflows.definition(w.name);
+            if (def) flows.push(def.workflow);
+          }
+        const definition = chatWorkflow(await projects.list(), flows);
         const run = await runs.create({
           request: body.request,
           mode: body.mode,

@@ -1,8 +1,16 @@
-import type { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, type CanActivateFn, type Routes } from '@angular/router';
+
+/** All'apertura dell'app si parte dalla chat essenziale; dopo, `/` resta l'elenco dei progetti. */
+export const startInChat: CanActivateFn = (_route, state) => {
+  const router = inject(Router);
+  return !router.navigated && state.url === '/' ? router.parseUrl('/chat') : true;
+};
 
 export const routes: Routes = [
   {
     path: '',
+    canActivate: [startInChat],
     loadComponent: () => import('./workspace/workspace').then((m) => m.Workspace),
     children: [
       { path: '', loadComponent: () => import('./workspace/tasks').then((m) => m.Tasks) },

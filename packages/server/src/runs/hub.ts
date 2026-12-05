@@ -6,6 +6,7 @@ import type { WebSocket } from 'ws';
 import {
   agentAnswer,
   DIRECT_FOLLOW_UP,
+  DIRECT_WORKFLOW,
   directWorkflow,
   FINAL_STATUSES,
   folderKey,
@@ -28,6 +29,7 @@ import {
   type ServerToRunner,
   type TaskProcess,
   type UsageLimits,
+  type Workflow,
 } from '@jeko/shared';
 import type { ProjectStore } from '../projects/store.js';
 import type { ClaudeModelStore } from '../settings/claude-models.js';
@@ -512,6 +514,17 @@ export class RunnerHub {
       dir = false;
     }
     if (!dir) return reply({ error: `Cartella non trovata: ${path} (serve un percorso assoluto)` });
+    // Workflow chiesto dall'utente: uno di sviluppo, per nome (maiuscole a parte).
+    const wanted = msg.workflow?.trim().toLowerCase();
+    let chosen: { name: string; version: number; workflow: Workflow } | null = null;
+    if (wanted && wanted !== DIRECT_WORKFLOW) {
+      const name = (await this.workflows.list()).find(
+        (w) => w.kind === 'develop' && w.name.toLowerCase() === wanted,
+      )?.name;
+      const def = name ? await this.workflows.definition(name) : null;
+      if (!name || !def) return reply({ error: `Workflow non trovato: ${msg.workflow}` });
+      chosen = { name, ...def };
+    }
     let project = await this.projects.byPath(path);
     if (!project) {
       const name = msg.name?.trim() || basename(path) || path;
@@ -519,16 +532,17 @@ export class RunnerHub {
       if (!project) return reply({ error: 'Progetto non registrato' });
       this.broadcast({ type: 'project.added', project });
     }
-    const definition = directWorkflow();
+    const definition = chosen?.workflow ?? directWorkflow();
     const next = await this.runs.create({
-      workflow: definition.name,
-      version: definition.version,
+      workflow: chosen?.name ?? definition.name,
+      version: chosen?.version ?? definition.version,
       definition,
       request: msg.request,
       mode: run.mode,
       cwd: project.path,
       ...(project.agent && { agent: project.agent }),
-      chat: true,
+      // Solo il task diretto resta una chat (può passare ad altri progetti); un workflow no.
+      ...(!chosen && { chat: true }),
       parent: run.id,
     });
     await this.runs.setNext(run.id, next.id);

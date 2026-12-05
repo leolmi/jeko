@@ -254,6 +254,8 @@ export const RunnerToServerSchema = Type.Union([
     path: Type.String({ minLength: 1, maxLength: 1000 }),
     name: Type.Optional(Type.String({ maxLength: 120 })),
     request: Type.String({ minLength: 1, maxLength: 20_000 }),
+    /** Workflow con cui lavorare (nome); senza, un task diretto. */
+    workflow: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
   }),
   /** Limiti d'uso dell'abbonamento, letti dall'uscita di un turno dell'agente. */
   Type.Object({ type: Type.Literal('limits'), limits: UsageLimitsSchema }),

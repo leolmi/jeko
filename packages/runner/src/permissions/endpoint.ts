@@ -75,7 +75,8 @@ function isProjectRequest(v: unknown): v is ProjectRequest {
     r.path.trim().length > 0 &&
     typeof r.request === 'string' &&
     r.request.trim().length > 0 &&
-    (r.name === undefined || typeof r.name === 'string')
+    (r.name === undefined || typeof r.name === 'string') &&
+    (r.workflow === undefined || typeof r.workflow === 'string')
   );
 }
 

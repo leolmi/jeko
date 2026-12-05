@@ -403,6 +403,38 @@ describe('server', () => {
     await vi.waitFor(async () =>
       expect((await runs.getPrompt(followUp))?.answer).toEqual({ kind: 'ask', value: null }),
     );
+
+    // Con un workflow chiesto dall'utente: task con quel workflow, che non è più una chat.
+    const chat2 = (await start()).json() as { id: string };
+    const altro = join(projectsDir, 'altro');
+    mkdirSync(altro);
+    const openWith = async (workflow: string) => {
+      sent.length = 0;
+      handlers['message']!(
+        JSON.stringify({
+          type: 'chat.open',
+          requestId: randomUUID(),
+          runId: chat2.id,
+          path: altro,
+          request: 'Aggiungi il logout',
+          workflow,
+        }),
+      );
+      return vi.waitFor(() => {
+        const r = sent.find((m) => m.type === 'chat.opened');
+        expect(r).toBeDefined();
+        return r!;
+      });
+    };
+    expect(await openWith('inesistente')).toHaveProperty('error');
+    const flow = 'chat-dev';
+    const yaml = `name: ${flow}\nkind: develop\nversion: 1\nsteps:\n  - id: a\n    type: check\n    expect: 'true'\n`;
+    await app.inject({ method: 'POST', url: '/api/workflows', payload: { yaml } });
+    const viaFlow = await openWith('Chat-Dev');
+    expect(viaFlow).toMatchObject({ project: 'altro' });
+    const flowRun = await runs.get(viaFlow['runId'] as string);
+    expect(flowRun).toMatchObject({ workflow: flow, parent: chat2.id });
+    expect(flowRun?.chat).toBeFalsy();
   });
 
   it('con la sessione aperta fuori da Jeko il task è in pausa: si chiude ma non si continua', async () => {

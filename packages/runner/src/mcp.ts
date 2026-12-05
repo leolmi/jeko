@@ -18,7 +18,7 @@ import {
 const OPEN_PROJECT_DESCRIPTION =
   "Chat essenziale di Jeko: passa il lavoro al progetto scelto dall'utente. Jeko registra il " +
   'progetto se è nuovo (la cartella deve esistere) e apre un task nella sua cartella con la ' +
-  'richiesta data; questa chat si chiude. Usalo anche quando, lavorando a un progetto, ' +
+  'richiesta data, diretto o con il workflow indicato; questa chat si chiude. Usalo anche quando, lavorando a un progetto, ' +
   "l'utente chiede esplicitamente di passare a un altro.";
 
 const PROCESS_DESCRIPTION =
@@ -94,17 +94,27 @@ export function createMcpServer(
             .string()
             .min(1)
             .describe("Cosa vuole fare l'utente, completo: chi lo riceve non vede questa chat"),
+          workflow: z
+            .string()
+            .optional()
+            .describe(
+              "Workflow di Jeko con cui svolgere la richiesta (nome esatto), solo se l'utente lo " +
+                'chiede; senza, un task diretto',
+            ),
         },
       },
-      async ({ path, name, request }) => {
+      async ({ path, name, request, workflow }) => {
         try {
           const r = await requestProject(approval, {
             path,
             request,
             ...(name !== undefined && { name }),
+            ...(workflow !== undefined && { workflow }),
           });
           const text =
-            `Lavoro passato al progetto ${r.project}: continua in un nuovo task nella sua ` +
+            `Lavoro passato al progetto ${r.project}` +
+            (workflow ? ` con il workflow ${workflow}` : '') +
+            ': continua in un nuovo task nella sua ' +
             'cartella, questa chat si chiude.' +
             (r.queued ? ' Il task parte quando si chiude quello già aperto nel progetto.' : '');
           return { content: [{ type: 'text', text }] };

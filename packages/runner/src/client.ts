@@ -527,6 +527,7 @@ export class RunnerClient {
         path: req.path,
         request: req.request.slice(0, 20_000),
         ...(req.name?.trim() && { name: req.name.trim().slice(0, 120) }),
+        ...(req.workflow?.trim() && { workflow: req.workflow.trim().slice(0, 120) }),
       });
     });
   }
