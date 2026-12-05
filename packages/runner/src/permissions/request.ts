@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import {
   APPROVAL_PATH,
+  OPEN_WITH_PATH,
   PROCESS_PATH,
   PROJECT_PATH,
   RENEW_PATH,
@@ -9,6 +10,8 @@ import {
   type ApprovalRequest,
   type ApprovalResponse,
   type ClaudeDecision,
+  type OpenWithRequest,
+  type OpenWithResponse,
   type ProcessRequest,
   type ProcessResponse,
   type ProjectRequest,
@@ -119,6 +122,16 @@ export function requestRenew(opts: RequestOptions): Promise<ProjectResponse> {
 /** Chat essenziale: chiede al runner di controllare (o installare) un aggiornamento; un solo tentativo. */
 export function requestUpdate(opts: RequestOptions, body: UpdateRequest): Promise<UpdateResponse> {
   return post<UpdateResponse>(opts.pipe, opts.token, UPDATE_PATH, body).catch((e: unknown) => {
+    throw e instanceof Unauthorized ? new Error('Jeko non riconosce questo turno') : e;
+  });
+}
+
+/** Chat essenziale: chiede al runner di aprire la cartella con un programma; un solo tentativo. */
+export function requestOpenWith(
+  opts: RequestOptions,
+  body: OpenWithRequest,
+): Promise<OpenWithResponse> {
+  return post<OpenWithResponse>(opts.pipe, opts.token, OPEN_WITH_PATH, body).catch((e: unknown) => {
     throw e instanceof Unauthorized ? new Error('Jeko non riconosce questo turno') : e;
   });
 }

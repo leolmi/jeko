@@ -9,11 +9,14 @@ import {
   MCP_TOOL_NAME,
   NEW_SESSION_TOOL_NAME,
   OPEN_PROJECT_TOOL_NAME,
+  OPEN_WITH_TOOL_NAME,
   PROCESS_TOOL_NAME,
+  type OpenWithResponse,
   type UpdateResponse,
 } from './permissions/protocol.js';
 import {
   requestDecision,
+  requestOpenWith,
   requestProcess,
   requestProject,
   requestRenew,
@@ -58,6 +61,28 @@ const NEW_SESSION_DESCRIPTION =
   'di passare a una nuova sessione (anche a parole, es. «nuova sessione», «ripartiamo da ' +
   'zero»). Jeko azzera la chat e apre un task vuoto nella cartella del progetto, che aspetta il ' +
   "messaggio dell'utente; questa sessione si chiude a fine turno. Dopo rispondi con una sola riga.";
+
+const OPEN_WITH_DESCRIPTION =
+  'Chat essenziale di Jeko: apre sul PC la cartella del progetto di questo task con un ' +
+  "terminale (PowerShell, cmd, Bash…) o un IDE (VS Code…), in una finestra dell'utente. Usalo " +
+  "quando l'utente chiede di aprire una console, un terminale, una shell o un editor sul " +
+  'progetto. Senza `program`, o se non si trova, restituisce i programmi installati: scegli ' +
+  'quello giusto e richiamalo, o chiedi all’utente se non è chiaro. Non serve per eseguire ' +
+  'comandi: quello che si scrive nella finestra non passa da Jeko.';
+
+/** Testo per claude dell'esito di `open_with`. */
+export function openWithText(r: OpenWithResponse, program?: string): string {
+  const list = r.programs.length
+    ? r.programs
+        .map((p) => `- ${p.id}: ${p.label} (${p.kind === 'ide' ? 'IDE' : 'terminale'})`)
+        .join('\n')
+    : '(nessuno)';
+  if (r.opened) return `Aperto ${r.opened} nella cartella ${r.cwd}.`;
+  const head = program?.trim()
+    ? `Nessun programma installato corrisponde a «${program}».`
+    : `Programmi con cui aprire ${r.cwd}:`;
+  return `${head}\n${program?.trim() ? 'Installati:\n' : ''}${list}`;
+}
 
 const PROCESS_DESCRIPTION =
   'Avvia un processo che deve restare attivo dopo la fine del turno (server di sviluppo, ' +
@@ -197,6 +222,34 @@ export function createMcpServer(
             'sessione si chiude.' +
             (r.queued ? ' Parte appena si chiude questo turno.' : '');
           return { content: [{ type: 'text', text }] };
+        } catch (e) {
+          const text = `Non riuscito: ${e instanceof Error ? e.message : String(e)}`;
+          return { content: [{ type: 'text', text }], isError: true };
+        }
+      },
+    );
+
+  if (opts.chat)
+    server.registerTool(
+      OPEN_WITH_TOOL_NAME,
+      {
+        description: OPEN_WITH_DESCRIPTION,
+        inputSchema: {
+          program: z
+            .string()
+            .optional()
+            .describe(
+              'Programma da aprire: id o nome (es. "powershell", "cmd", "git-bash", "VS Code"); ' +
+                'senza, elenca quelli installati',
+            ),
+        },
+      },
+      async ({ program }) => {
+        try {
+          const r = await requestOpenWith(approval, {
+            ...(program !== undefined && { program }),
+          });
+          return { content: [{ type: 'text', text: openWithText(r, program) }] };
         } catch (e) {
           const text = `Non riuscito: ${e instanceof Error ? e.message : String(e)}`;
           return { content: [{ type: 'text', text }], isError: true };

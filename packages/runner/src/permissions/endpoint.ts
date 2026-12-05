@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { ProcessStarter } from '../processes.js';
 import {
   APPROVAL_PATH,
+  OPEN_WITH_PATH,
   PROCESS_PATH,
   PROJECT_PATH,
   RENEW_PATH,
@@ -13,6 +14,8 @@ import {
   type ApprovalRequest,
   type ApprovalResponse,
   type ClaudeDecision,
+  type OpenWithRequest,
+  type OpenWithResponse,
   type ProcessRequest,
   type ProjectRequest,
   type ProjectResponse,
@@ -30,6 +33,8 @@ export interface ChatTools {
   update: (req: UpdateRequest) => Promise<UpdateResponse>;
   /** Nuova sessione nello stesso progetto: la chat riparte da un task vuoto. */
   newSession: () => Promise<ProjectResponse>;
+  /** Apre la cartella del task con un terminale o un IDE del PC (o li elenca). */
+  openWith: (req: OpenWithRequest) => Promise<OpenWithResponse>;
 }
 
 /**
@@ -98,6 +103,15 @@ function isUpdateRequest(v: unknown): v is UpdateRequest {
   return typeof r === 'object' && r !== null && typeof r.install === 'boolean';
 }
 
+function isOpenWithRequest(v: unknown): v is OpenWithRequest {
+  const r = v as Partial<OpenWithRequest> | null;
+  return (
+    typeof r === 'object' &&
+    r !== null &&
+    (r.program === undefined || typeof r.program === 'string')
+  );
+}
+
 function isProcessRequest(v: unknown): v is ProcessRequest {
   const r = v as Partial<ProcessRequest> | null;
   return (
@@ -129,7 +143,14 @@ export class ApprovalEndpoint {
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(JSON.stringify(body));
       };
-      const paths = [APPROVAL_PATH, PROCESS_PATH, PROJECT_PATH, UPDATE_PATH, RENEW_PATH];
+      const paths = [
+        APPROVAL_PATH,
+        PROCESS_PATH,
+        PROJECT_PATH,
+        UPDATE_PATH,
+        RENEW_PATH,
+        OPEN_WITH_PATH,
+      ];
       if (req.method !== 'POST' || !paths.includes(req.url ?? '')) return reply(404);
       const chunks: Buffer[] = [];
       let size = 0;
@@ -169,6 +190,15 @@ export class ApprovalEndpoint {
           if (!turn) return reply(401);
           if (!turn.chat) return reply(501, { error: 'Disponibile solo nella chat' });
           return void turn.chat.newSession().then(
+            (r) => reply(200, r),
+            (e: unknown) => reply(500, { error: e instanceof Error ? e.message : String(e) }),
+          );
+        }
+        if (req.url === OPEN_WITH_PATH) {
+          if (!isOpenWithRequest(body)) return reply(400);
+          if (!turn) return reply(401);
+          if (!turn.chat) return reply(501, { error: 'Disponibile solo nella chat' });
+          return void turn.chat.openWith(body).then(
             (r) => reply(200, r),
             (e: unknown) => reply(500, { error: e instanceof Error ? e.message : String(e) }),
           );

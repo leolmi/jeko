@@ -95,6 +95,37 @@ export const JETBRAINS = [
   { id: 'android-studio', label: 'Android Studio', bin: 'studio' },
 ] as const;
 
+/**
+ * Il programma chiesto a parole (chat): id o nome esatti, senza badare a maiuscole, poi il primo
+ * il cui nome contiene la richiesta (es. «bash» → «Bash (Git)»).
+ */
+export function findOpener<T extends OpenTarget>(openers: T[], name: string): T | undefined {
+  const q = name.trim().toLowerCase();
+  if (!q) return undefined;
+  return (
+    openers.find((o) => o.id.toLowerCase() === q || o.label.toLowerCase() === q) ??
+    openers.find((o) => o.label.toLowerCase().includes(q))
+  );
+}
+
+/**
+ * Chat essenziale (`open_with`): apre la cartella col programma chiesto, se c'è; in ogni caso
+ * restituisce quelli installati, così claude può proporli.
+ */
+export async function openInChat(
+  find: OpenerFinder,
+  program: string | undefined,
+  cwd: string,
+): Promise<{ opened?: string; cwd: string; programs: OpenTarget[] }> {
+  if (!isDir(cwd)) throw new Error(`Cartella inesistente: ${cwd}`);
+  const openers = await find();
+  const programs = openers.map(({ id, label, kind }) => ({ id, label, kind }));
+  const opener = program === undefined ? undefined : findOpener(openers, program);
+  if (!opener) return { cwd, programs };
+  await opener.open(cwd);
+  return { opened: opener.label, cwd, programs };
+}
+
 /** Apre la cartella col programma scelto. */
 export async function openWith(find: OpenerFinder, id: string, cwd: string): Promise<void> {
   if (!isDir(cwd)) throw new Error(`Cartella inesistente: ${cwd}`);

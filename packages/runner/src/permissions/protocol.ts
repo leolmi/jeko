@@ -70,7 +70,23 @@ export interface UpdateResponse {
   notes?: string;
 }
 
+/** Chat essenziale: apre la cartella del progetto con un terminale o un IDE (strumento `open_with`). */
+export interface OpenWithRequest {
+  /** Id o nome del programma; senza, solo l'elenco di quelli installati. */
+  program?: string;
+}
+
+export interface OpenWithResponse {
+  /** Nome del programma aperto; assente se non è stato indicato o non si trova. */
+  opened?: string;
+  /** Cartella in cui l'ha aperto. */
+  cwd: string;
+  /** Programmi installati con cui aprire la cartella. */
+  programs: { id: string; label: string; kind: 'terminal' | 'ide' }[];
+}
+
 export const APPROVAL_PATH = '/approval';
+export const OPEN_WITH_PATH = '/open-with';
 export const PROCESS_PATH = '/process';
 export const PROJECT_PATH = '/project';
 export const UPDATE_PATH = '/update';
@@ -82,6 +98,7 @@ export const OPEN_PROJECT_TOOL_NAME = 'open_project';
 export const CHECK_UPDATE_TOOL_NAME = 'check_update';
 export const INSTALL_UPDATE_TOOL_NAME = 'install_update';
 export const NEW_SESSION_TOOL_NAME = 'new_session';
+export const OPEN_WITH_TOOL_NAME = 'open_with';
 export const PERMISSION_PROMPT_TOOL = `mcp__${MCP_SERVER_NAME}__${MCP_TOOL_NAME}`;
 export const START_PROCESS_TOOL = `mcp__${MCP_SERVER_NAME}__${PROCESS_TOOL_NAME}`;
 /** Strumento con cui claude fa domande all'utente: passa sempre da Jeko. */

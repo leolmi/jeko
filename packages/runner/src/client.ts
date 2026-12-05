@@ -23,7 +23,7 @@ import type { Assistant, ContextProbe } from './agents/driver.js';
 import type { FilePicker } from './file-picker.js';
 import type { FolderPicker } from './folder-picker.js';
 import { deletePrompt, listPrompts, savePrompt } from './prompts.js';
-import { openWith, type OpenerFinder } from './open-with.js';
+import { openInChat, openWith, type OpenerFinder } from './open-with.js';
 import type { SessionTools } from './session-open.js';
 import { Journals } from './journal.js';
 import type { LinkSocket } from './link.js';
@@ -641,6 +641,11 @@ export class RunnerClient {
           openProject: (req) => this.openProject(start.runId, req),
           update: (req) => this.updateApp(start.runId, req),
           newSession: () => this.renewChat(start.runId),
+          openWith: (req) => {
+            if (!this.opts.openers)
+              return Promise.reject(new Error('Nessun programma disponibile su questo sistema'));
+            return openInChat(this.opts.openers, req.program, start.cwd ?? process.cwd());
+          },
         },
       });
     } catch (e) {
