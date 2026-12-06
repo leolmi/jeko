@@ -14,12 +14,19 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { DIRECT_FOLLOW_UP, FINAL_STATUSES, type Answer, type RunDetail } from '@jeko/shared';
+import {
+  DIRECT_FOLLOW_UP,
+  FINAL_STATUSES,
+  type AgentChoice,
+  type Answer,
+  type RunDetail,
+} from '@jeko/shared';
 import { I18n } from '../core/i18n';
 import { Projects } from '../core/projects';
 import { Realtime } from '../core/realtime';
 import { named, Runs } from '../core/runs';
 import { storage } from '../core/storage';
+import { AgentChoiceSelect } from '../ui/agent-choice';
 import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
 import { chatChain, essentialItems, pendingPrompt } from './essential-items';
@@ -30,6 +37,17 @@ import { nextPhrase, workingPhrases } from './working-phrase';
 const PHRASE_MS = 6000;
 
 const ROOT_KEY = 'chat';
+const AGENT_KEY = 'chat.agent';
+
+/** Modello e ragionamento salvati per la chat; `{}` se assenti o illeggibili. */
+function savedAgent(): AgentChoice {
+  try {
+    const v: unknown = JSON.parse(storage.get(AGENT_KEY) ?? '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as AgentChoice) : {};
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Chat essenziale: si parte chiedendo il progetto, claude lo capisce e passa il lavoro a un
@@ -37,7 +55,7 @@ const ROOT_KEY = 'chat';
  */
 @Component({
   selector: 'jk-essential-chat',
-  imports: [FormsModule, RouterLink, Icon, Md, PromptCard],
+  imports: [FormsModule, RouterLink, AgentChoiceSelect, Icon, Md, PromptCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'relative flex h-full flex-col' },
   template: `
@@ -134,33 +152,41 @@ const ROOT_KEY = 'chat';
       @if (error(); as e) {
         <p class="mb-2 text-sm text-red-600 dark:text-red-400">{{ e }}</p>
       }
-      @if (project() || working() === 'running') {
-        <div class="mb-2 flex min-h-7 items-center gap-3 px-1 text-sm text-muted">
-          @if (project(); as p) {
-            <p class="flex min-w-0 items-center gap-1.5" [title]="p.path">
-              <jk-icon name="folder" [size]="16" class="text-faint" />
-              {{ i18n.t('chat.project') }}
-              <a
-                class="truncate font-medium text-fg hover:underline"
-                [routerLink]="['/runs', p.runId]"
-                >{{ p.name }}</a
-              >
-            </p>
-          }
-          @if (working() === 'running') {
-            <button
-              type="button"
-              class="ml-auto flex items-center rounded-full p-1 hover:text-fg disabled:opacity-60"
-              [disabled]="stopping()"
-              [attr.aria-label]="i18n.t('chat.stop')"
-              [title]="i18n.t('chat.stop')"
-              (click)="stop()"
+      <div class="mb-2 flex min-h-10 items-center gap-3 px-1 text-sm text-muted">
+        @if (project(); as p) {
+          <p class="flex min-w-0 items-center gap-1.5" [title]="p.path">
+            <jk-icon name="folder" [size]="16" class="text-faint" />
+            {{ i18n.t('chat.project') }}
+            <a
+              class="truncate font-medium text-fg hover:underline"
+              [routerLink]="['/runs', p.runId]"
+              >{{ p.name }}</a
             >
-              <jk-icon name="stop" [size]="16" />
-            </button>
-          }
-        </div>
-      }
+          </p>
+        }
+        <!-- Modello e ragionamento: si scelgono per la chat nuova; dopo, sono quelli del task. -->
+        <jk-agent-choice
+          class="ml-auto"
+          [up]="true"
+          [defaultModel]="defaultModel()"
+          [value]="chatAgent() ?? agent()"
+          (valueChange)="agent.set($event)"
+          [disabled]="!!chatAgent()"
+          [attr.title]="chatAgent() ? i18n.t('composer.fromTask') : null"
+        />
+        @if (working() === 'running') {
+          <button
+            type="button"
+            class="flex size-10 items-center justify-center rounded-full bg-subtle text-fg transition hover:bg-line disabled:opacity-60"
+            [disabled]="stopping()"
+            [attr.aria-label]="i18n.t('chat.stop')"
+            [title]="i18n.t('chat.stop')"
+            (click)="stop()"
+          >
+            <jk-icon name="stop" [size]="28" />
+          </button>
+        }
+      </div>
       <textarea
         #box
         rows="1"
@@ -241,6 +267,16 @@ export class EssentialChat {
   /** Messaggio in coda nell'ultimo task: parte quando claude finisce il turno. */
   protected readonly queued = computed(() => this.chain().at(-1)?.queued ?? null);
   protected readonly unqueuing = signal(false);
+  /** Modello e ragionamento per la prossima chat nuova (ricordati in locale). */
+  protected readonly agent = signal<AgentChoice>(savedAgent());
+  /** Chat aperta: modello e ragionamento sono quelli del task, da vedere soltanto. */
+  protected readonly chatAgent = computed(() => {
+    if (this.target() === 'start') return null;
+    return this.chain().at(-1)?.agent ?? (this.chain().length ? {} : null);
+  });
+  protected readonly defaultModel = computed(() =>
+    this.projects.defaultModel(this.chain().at(-1)?.cwd),
+  );
   /**
    * Dove va il messaggio: una chat nuova (pagina vuota o chat chiusa), la risposta al testo che
    * claude aspetta, altrimenti la coda del task al lavoro; null finché il task non è caricato.
@@ -260,6 +296,7 @@ export class EssentialChat {
 
   constructor() {
     effect(() => storage.set(ROOT_KEY, this.root() ?? ''));
+    effect(() => storage.set(AGENT_KEY, JSON.stringify(this.agent())));
     // Carica i task della chat che mancano (anche quello nuovo dopo un passaggio).
     effect(() => {
       const ids = this.chain().map((r) => r.id);
@@ -377,7 +414,9 @@ export class EssentialChat {
       return;
     }
     // Pagina vuota o chat chiusa: ne parte una nuova.
-    this.runs.start({ request: text, mode: 'checkpoint', direct: true, chat: true }).subscribe({
+    const agent = this.agent();
+    const body = { request: text, mode: 'checkpoint' as const, direct: true, chat: true };
+    this.runs.start(Object.keys(agent).length ? { ...body, agent } : body).subscribe({
       next: (run) => {
         this.details.set({});
         this.root.set(run.id);

@@ -61,6 +61,21 @@
   ::placeholder {
     @apply text-faint;
   }
+  /* Tutto ciò che si clicca mostra la manina (Tailwind 4 non la mette più sui pulsanti). */
+  button:not(:disabled),
+  [role='button'],
+  [role^='menuitem'],
+  [role='tab'],
+  [role='option'],
+  a[href],
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  input[type='file']:not(:disabled) {
+    cursor: pointer;
+  }
 }
 
 /* Componenti di base fatti in casa (utility, così si possono comporre fra loro). */

@@ -620,7 +620,8 @@ export class RunnerHub {
       request: msg.request,
       mode: run.mode,
       cwd: project.path,
-      ...(project.agent && { agent: project.agent }),
+      // Modello e ragionamento scelti nella chat, campo per campo, su quelli del progetto.
+      agent: { ...project.agent, ...run.agent },
       // Solo il task diretto resta una chat (può passare ad altri progetti); un workflow no.
       ...(!chosen && { chat: true }),
       parent: run.id,
@@ -657,7 +658,7 @@ export class RunnerHub {
       blank: true,
       mode: run.mode,
       cwd: project.path,
-      ...(project.agent && { agent: project.agent }),
+      agent: { ...project.agent, ...run.agent },
       chat: true,
       parent: run.id,
     });
