@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { Note, NoteKind } from '@jeko/shared';
-import { savedAgent, setChatRoot } from '../chat/chat-storage';
+import { chatRoot, savedAgent, setChatRoot } from '../chat/chat-storage';
+import { chatChain } from '../chat/essential-items';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { Projects } from '../core/projects';
@@ -10,6 +11,7 @@ import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
 import { Menu, MENU_ITEM } from '../ui/menu';
 import { Segmented, type SegmentOption } from '../ui/segmented';
+import { noteChatPlan } from './note-to-chat';
 
 interface Group {
   /** Id del progetto; '' = senza progetto. */
@@ -304,32 +306,53 @@ export class NotesPage {
   }
 
   /**
-   * Apre una chat essenziale nuova con il testo della nota (sul suo progetto, se ce l'ha) ed
-   * elimina la nota, dopo conferma.
+   * Porta la nota nella chat essenziale ed elimina la nota, dopo conferma. Se la chat lavora
+   * sullo stesso progetto la nota va in coda al suo task; altrimenti parte una chat nuova
+   * (sul progetto della nota, se ce l'ha), che sostituisce quella in corso senza chiuderla.
    */
   protected toChat(n: Note): void {
-    if (this.chatting() || !globalThis.confirm(this.i18n.t('notes.toChat.confirm'))) return;
+    if (this.chatting()) return;
+    const head = chatChain(chatRoot(), this.runs.list()).at(-1);
+    const headProject = head?.parent ? (this.projects.of(head) ?? null) : null;
+    const plan = noteChatPlan(head, headProject?.id ?? null, n.projectId ?? null);
+    const ask =
+      plan.kind === 'queue'
+        ? this.i18n.t('notes.toChat.queue', { name: headProject?.name ?? '' })
+        : plan.kind === 'replace'
+          ? headProject
+            ? this.i18n.t('notes.toChat.replaceProject', { name: headProject.name })
+            : this.i18n.t('notes.toChat.replace')
+          : this.i18n.t('notes.toChat.confirm');
+    if (!globalThis.confirm(ask)) return;
+    this.chatting.set(true);
+    this.error.set(false);
+    const opened = () =>
+      this.notes
+        .remove(n)
+        .catch(() => undefined)
+        .finally(() => {
+          this.chatting.set(false);
+          void this.router.navigate(['/chat']);
+        });
+    const failed = () => {
+      this.chatting.set(false);
+      this.error.set(true);
+    };
+    if (plan.kind === 'queue') {
+      this.runs.enqueue(plan.runId, n.body).subscribe({ next: opened, error: failed });
+      return;
+    }
     const name = n.projectId ? this.projects.list().find((p) => p.id === n.projectId)?.name : null;
     const request = name ? this.i18n.t('notes.toChat.request', { name, text: n.body }) : n.body;
     const agent = savedAgent();
     const body = { request, mode: 'checkpoint' as const, direct: true, chat: true };
-    this.chatting.set(true);
-    this.error.set(false);
+    // Il task della chat sostituita resta aperto: lo si ritrova tra i task del progetto.
     this.runs.start(Object.keys(agent).length ? { ...body, agent } : body).subscribe({
       next: (run) => {
         setChatRoot(run.id);
-        this.notes
-          .remove(n)
-          .catch(() => undefined)
-          .finally(() => {
-            this.chatting.set(false);
-            void this.router.navigate(['/chat']);
-          });
+        opened();
       },
-      error: () => {
-        this.chatting.set(false);
-        this.error.set(true);
-      },
+      error: failed,
     });
   }
 

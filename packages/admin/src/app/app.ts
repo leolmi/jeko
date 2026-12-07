@@ -43,7 +43,7 @@ const SPLASH_MS = 600;
           <header
             class="relative flex h-14 shrink-0 items-center gap-6 border-b border-line bg-surface px-4"
           >
-            <a routerLink="/" class="flex items-baseline gap-1.5">
+            <a routerLink="/chat" class="flex items-baseline gap-1.5">
               <span class="font-mono text-lg font-semibold tracking-tight">jeko</span>
               @if (setup.status()?.server?.version; as v) {
                 <span class="font-mono text-xs text-muted">v{{ v }}</span>

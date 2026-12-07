@@ -55,6 +55,12 @@ const it = {
   'notes.menu': 'Azioni sulla nota',
   'notes.toChat': 'Apri in chat',
   'notes.toChat.confirm': 'La nota diventa una chat nuova e viene eliminata. Continuare?',
+  'notes.toChat.queue':
+    'Nella chat si lavora già su {name}: la nota va in coda al lavoro in corso e viene eliminata. Continuare?',
+  'notes.toChat.replaceProject':
+    'Nella chat c’è un task attivo su {name}: sarà sostituito dalla nota (non cancellato, lo ritrovi tra i task del progetto). Continuare?',
+  'notes.toChat.replace':
+    'Nella chat c’è un task attivo: sarà sostituito dalla nota (non cancellato). Continuare?',
   'notes.toChat.request': 'Progetto {name}.\n\n{text}',
   'notes.copy': 'Copia negli appunti',
   'notes.toTask': 'Crea task',
@@ -700,6 +706,12 @@ const en: Record<I18nKey, string> = {
   'notes.menu': 'Note actions',
   'notes.toChat': 'Open in chat',
   'notes.toChat.confirm': 'The note becomes a new chat and is deleted. Continue?',
+  'notes.toChat.queue':
+    'The chat is already working on {name}: the note is queued to the ongoing work and deleted. Continue?',
+  'notes.toChat.replaceProject':
+    'The chat has an active task on {name}: it will be replaced by the note (not deleted, you will find it among the project tasks). Continue?',
+  'notes.toChat.replace':
+    'The chat has an active task: it will be replaced by the note (not deleted). Continue?',
   'notes.toChat.request': 'Project {name}.\n\n{text}',
   'notes.copy': 'Copy to clipboard',
   'notes.toTask': 'Create task',
