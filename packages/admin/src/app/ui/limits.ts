@@ -40,6 +40,13 @@ export function elapsed(w: UsageWindow, now: number): number | null {
   return Math.min(1, Math.max(0, 1 - left / span));
 }
 
+/** A che punto si è della sessione di 5 ore (0..1); null se non è in corso o non si sa. */
+export function sessionElapsed(windows: UsageWindow[], now: number): number | null {
+  const w = windows.find((x) => x.id === 'five_hour');
+  if (!w?.resetsAt || Date.parse(w.resetsAt) <= now) return null;
+  return elapsed(w, now);
+}
+
 /** Tempo che manca, compatto: `45 min`, `2 h 14 min`, `3 g 4 h` (unità per lingua). */
 export function remaining(ms: number, units: { d: string; h: string; m: string }): string {
   const mins = Math.max(0, Math.ceil(ms / 60_000));

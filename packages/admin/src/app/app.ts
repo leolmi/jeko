@@ -75,23 +75,30 @@ const SPLASH_MS = 600;
                 [attr.aria-label]="limits.tip()"
                 [title]="limits.tip()"
               >
-                <span class="block h-3 w-32 overflow-hidden rounded-full bg-subtle">
-                  <span
-                    class="block h-full rounded-full transition-[width]"
-                    [style.width.%]="pct(p.utilization)"
-                    [style.background-color]="color(p.utilization)"
-                  ></span>
-                </span>
-                <!-- Tempo trascorso della finestra: piena quando si azzera. -->
-                @let e = limits.peakElapsed();
-                @if (e !== null) {
-                  <span class="mt-1 block h-1 w-32 overflow-hidden rounded-full bg-subtle">
+                <!-- Dentro la quota usata (da verde a rosso); il contorno si chiude man mano
+                     che passa la sessione di 5 ore, in senso orario dal lato sinistro (le nove). -->
+                <span class="relative block h-5 w-32">
+                  @let e = limits.sessionElapsed();
+                  @if (e !== null) {
+                    <svg class="absolute inset-0" width="128" height="20" aria-hidden="true">
+                      <path
+                        d="M1 10A9 9 0 0 1 10 1H118A9 9 0 0 1 118 19H10A9 9 0 0 1 1 10Z"
+                        pathLength="100"
+                        fill="none"
+                        stroke-width="2"
+                        class="stroke-faint transition-[stroke-dasharray]"
+                        [attr.stroke-dasharray]="e * 100 + ' 100'"
+                      />
+                    </svg>
+                  }
+                  <span class="absolute inset-1 overflow-hidden rounded-full bg-subtle">
                     <span
-                      class="block h-full rounded-full bg-muted/60 transition-[width]"
-                      [style.width.%]="e * 100"
+                      class="block h-full rounded-full transition-[width]"
+                      [style.width.%]="pct(p.utilization)"
+                      [style.background-color]="color(p.utilization)"
                     ></span>
                   </span>
-                }
+                </span>
               </a>
             }
             <span class="ml-auto flex items-center gap-2 text-xs text-muted" aria-live="polite">
@@ -141,10 +148,11 @@ const SPLASH_MS = 600;
                       ></span>
                     </span>
                   }
-                  <!-- Sulle note, quante sono ancora da fare. -->
+                  <!-- Sulle note, quante sono ancora da fare. A 11px con pb-[1.5px] le cifre
+                       (8px) stanno a 4px da sopra e da sotto; a 10px restavano 1px in basso. -->
                   @if (l.section === 'note' && notes.todo().length; as n) {
                     <span
-                      class="absolute top-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] leading-none font-semibold text-accent-fg tabular-nums"
+                      class="absolute top-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 pb-[1.5px] text-[11px] leading-none font-semibold text-accent-fg tabular-nums"
                       >{{ n > 99 ? '99+' : n }}</span
                     >
                   }

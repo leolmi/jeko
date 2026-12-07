@@ -1,6 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { windowModel, type UsageWindow } from '@jeko/shared';
-import { elapsed, peakNow, percent, remaining, usedNow } from '../ui/limits';
+import { peakNow, percent, remaining, sessionElapsed, usedNow } from '../ui/limits';
 import { I18n, type I18nKey } from './i18n';
 import { Projects } from './projects';
 import { Realtime } from './realtime';
@@ -34,11 +34,10 @@ export class UsageLimitsView {
     return model ? this.i18n.t('limits.window.model', { model }) : id;
   }
 
-  /** Parte della finestra della barra in alto già trascorsa (0..1), null se non si sa. */
-  readonly peakElapsed = computed(() => {
-    const p = this.peak();
-    return p ? elapsed(p, this.now()) : null;
-  });
+  /** A che punto si è della sessione di 5 ore (0..1); null se non c'è una sessione in corso. */
+  readonly sessionElapsed = computed(() =>
+    sessionElapsed(this.limits()?.windows ?? [], this.now()),
+  );
 
   /** «si azzera alle 14:30 (tra 2 h 14 min)»; con la data se non è oggi. */
   reset(w: UsageWindow): string {

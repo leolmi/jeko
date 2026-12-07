@@ -1,5 +1,13 @@
 import type { UsageLimits } from '@jeko/shared';
-import { elapsed, limitColor, peakNow, percent, remaining, usedNow } from './limits';
+import {
+  elapsed,
+  limitColor,
+  peakNow,
+  percent,
+  remaining,
+  sessionElapsed,
+  usedNow,
+} from './limits';
 
 const now = Date.parse('2026-12-03T10:00:00Z');
 const limits: UsageLimits = {
@@ -28,6 +36,14 @@ describe('limiti d’uso', () => {
     expect(elapsed({ ...w, resetsAt: '2026-12-03T09:00:00Z' }, now)).toBe(1);
     expect(elapsed({ ...w, id: 'boh' }, now)).toBeNull();
     expect(elapsed({ id: 'seven_day', utilization: 0 }, now)).toBeNull();
+  });
+
+  it('a che punto si è della sessione di 5 ore', () => {
+    const s = { id: 'five_hour', utilization: 0.2, resetsAt: '2026-12-03T11:15:00Z' };
+    const week = limits.windows[1]!;
+    expect(sessionElapsed([week, s], now)).toBe(0.75);
+    expect(sessionElapsed(limits.windows, now)).toBeNull(); // sessione già finita
+    expect(sessionElapsed([week], now)).toBeNull();
   });
 
   it('tempo che manca, compatto', () => {
