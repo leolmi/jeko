@@ -1,6 +1,6 @@
 {
   "name": "@jeko/relay",
-  "version": "0.6.9",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Relay di Jeko: ponte cifrato tra Jeko e i dispositivi remoti",
