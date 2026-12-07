@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -11,16 +12,18 @@ import {
 import type { OpenProject, OpenTarget } from '@jeko/shared';
 import { I18n } from '../core/i18n';
 import { OpenTargets } from '../core/open-targets';
+import { placeFlyout, type FlyoutPlace } from '../ui/flyout';
 import { Icon } from '../ui/icon';
 import { Menu, MENU_ITEM } from '../ui/menu';
 
 /**
  * Menu "+" della chat essenziale: collega file del PC e, se la chat lavora a un progetto, apre
- * la sua cartella con un terminale o un IDE (sottomenu) o ne copia il percorso.
+ * la sua cartella con un terminale o un IDE (sottomenu accanto, o al posto del menu sugli schermi
+ * stretti) o ne copia il percorso.
  */
 @Component({
   selector: 'jk-chat-actions',
-  imports: [Icon, Menu],
+  imports: [Icon, Menu, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'inline-flex' },
   template: `
@@ -30,18 +33,8 @@ import { Menu, MENU_ITEM } from '../ui/menu';
       (opened)="opened()"
     >
       <jk-icon trigger name="add" [size]="20" />
-      @if (sub()) {
-        <!-- Sottomenu: i programmi con cui aprire la cartella; un clic qui non chiude. -->
-        <button
-          type="button"
-          role="menuitem"
-          [class]="ITEM + ' text-muted'"
-          (click)="$event.stopPropagation(); sub.set(false)"
-        >
-          <jk-icon name="arrow_back" [size]="16" class="text-faint" />
-          {{ i18n.t('chat.actions.back') }}
-        </button>
-        <div class="mx-1 my-1 h-px bg-line"></div>
+      <!-- I programmi con cui aprire la cartella: accanto al menu o al suo posto. -->
+      <ng-template #programs>
         @for (t of terminals(); track t.id) {
           <button type="button" role="menuitem" [class]="ITEM" (click)="openWith(t.id)">
             <jk-icon name="terminal" [size]="16" class="text-faint" />
@@ -60,6 +53,20 @@ import { Menu, MENU_ITEM } from '../ui/menu';
         @if (!targets.list().length) {
           <p class="px-2.5 py-1.5 text-sm text-faint">{{ i18n.t(emptyLabel()) }}</p>
         }
+      </ng-template>
+      @if (sub() === 'inline') {
+        <!-- Senza posto accanto (schermi stretti): al posto del menu; un clic qui non chiude. -->
+        <button
+          type="button"
+          role="menuitem"
+          [class]="ITEM + ' text-muted'"
+          (click)="$event.stopPropagation(); sub.set(null)"
+        >
+          <jk-icon name="arrow_back" [size]="16" class="text-faint" />
+          {{ i18n.t('chat.actions.back') }}
+        </button>
+        <div class="mx-1 my-1 h-px bg-line"></div>
+        <ng-container [ngTemplateOutlet]="programs" />
       } @else {
         <button
           type="button"
@@ -77,13 +84,36 @@ import { Menu, MENU_ITEM } from '../ui/menu';
             type="button"
             role="menuitem"
             [class]="ITEM"
+            [class.bg-subtle]="!!sub()"
             [title]="p.path"
-            (click)="$event.stopPropagation(); sub.set(true)"
+            aria-haspopup="menu"
+            [attr.aria-expanded]="!!sub()"
+            (click)="$event.stopPropagation(); openSub($event)"
           >
             <jk-icon name="folder" [size]="16" class="text-faint" />
             <span class="flex-1">{{ i18n.t('chat.actions.open') }}</span>
-            <jk-icon name="chevron_right" [size]="16" class="text-faint" />
+            <jk-icon
+              [name]="flyoutLeft() ? 'chevron_left' : 'chevron_right'"
+              [size]="16"
+              class="text-faint"
+            />
           </button>
+          @if (sub(); as s) {
+            @if (s !== 'inline') {
+              <!-- Fisso come il menu: lo scorrimento del menu non lo taglia. -->
+              <div
+                class="fixed z-50 min-w-48 overflow-y-auto rounded-xl border border-line bg-surface p-1 text-fg shadow-xl"
+                [style.left.px]="s.left"
+                [style.right.px]="s.right"
+                [style.top.px]="s.top"
+                [style.bottom.px]="s.bottom"
+                [style.max-height.px]="s.maxHeight"
+                role="menu"
+              >
+                <ng-container [ngTemplateOutlet]="programs" />
+              </div>
+            }
+          }
           <button type="button" role="menuitem" [class]="ITEM" (click)="copyPath(p.path)">
             <jk-icon name="content_copy" [size]="16" class="text-faint" />
             {{ i18n.t('chat.actions.copyPath') }}
@@ -104,7 +134,12 @@ export class ChatActions {
   /** Collega file del PC (il dialogo lo apre chi ospita il menu). */
   readonly pick = output();
   protected readonly ITEM = MENU_ITEM;
-  protected readonly sub = signal(false);
+  /** Sottomenu aperto: accanto al menu (dove), al suo posto ('inline') o chiuso. */
+  protected readonly sub = signal<FlyoutPlace | 'inline' | null>(null);
+  protected readonly flyoutLeft = computed(() => {
+    const s = this.sub();
+    return !!s && s !== 'inline' && s.right !== undefined;
+  });
   protected readonly error = signal(false);
   protected readonly terminals = computed(() => this.ofKind('terminal'));
   protected readonly ides = computed(() => this.ofKind('ide'));
@@ -119,9 +154,23 @@ export class ChatActions {
 
   /** Il menu si riapre sempre dal primo livello; i programmi si rileggono se c'è un progetto. */
   protected opened(): void {
-    this.sub.set(false);
+    this.sub.set(null);
     this.error.set(false);
     if (this.project()) this.targets.load();
+  }
+
+  /** Accanto al menu se nella finestra c'è posto, altrimenti al suo posto; di nuovo chiude. */
+  protected openSub(e: MouseEvent): void {
+    if (this.sub()) return this.sub.set(null);
+    const item = e.currentTarget as HTMLElement;
+    const menu = item.closest('[role="menu"]');
+    const place =
+      menu &&
+      placeFlyout(item.getBoundingClientRect(), menu.getBoundingClientRect(), {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    this.sub.set(place ?? 'inline');
   }
 
   protected openWith(target: string): void {
