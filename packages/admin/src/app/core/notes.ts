@@ -130,10 +130,15 @@ export class Notes {
     for (const n of this.ofRun(runId)) this.settle(n, done);
   }
 
-  /** Lavorata (esce dall'elenco) o di nuovo da fare (sbloccata). */
+  /** Lavorata (esce dall'elenco) o di nuovo da fare (sbloccata). Una nota fissa resta da fare. */
   settle(note: Note, done: boolean): void {
     this.unpend(note);
-    this.patch(note.id, done ? { status: 'done' } : { status: null, runId: null });
+    this.patch(note.id, done && !note.pinned ? { status: 'done' } : { status: null, runId: null });
+  }
+
+  /** Fissa (resta dopo il lavoro, si ripete in coda) o di nuovo normale. */
+  pin(note: Note, pinned: boolean): Promise<void> {
+    return this.update(note, { pinned });
   }
 
   private unpend(note: Note): void {

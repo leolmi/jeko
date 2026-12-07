@@ -27,6 +27,7 @@ import {
   type RunEvent,
   type RunnerToServer,
   type RunRowStatus,
+  type Sequence,
   type ServerToRunner,
   type TaskProcess,
   type UpdateInfo,
@@ -852,6 +853,11 @@ export class RunnerHub {
   /** Chi riceve anche i messaggi per le pagine admin (es. l'accesso remoto). */
   onBroadcast(fn: (msg: AdminMessage) => void): void {
     this.listeners.add(fn);
+  }
+
+  /** Code dei progetti cambiate: le pagine le aggiornano (e rileggono le note). */
+  sequencesChanged(sequences: Sequence[]): void {
+    this.broadcast({ type: 'sequences', sequences });
   }
 
   /** Accesso remoto cambiato (dispositivi, collegamento): le pagine admin lo rileggono. */

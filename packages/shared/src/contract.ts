@@ -161,6 +161,11 @@ export const NoteSchema = Type.Object(
     /** Task in cui è stata trasformata; assente = nessuno (ancora). */
     runId: Type.Optional(Id),
     status: Type.Optional(NoteStatusSchema),
+    /**
+     * Fissa: un comando da ripetere (es. "commit, push e nuova release"). Lavorata, torna da
+     * fare invece di uscire dall'elenco; in coda può esserci più volte.
+     */
+    pinned: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -187,6 +192,7 @@ export const UpdateNoteSchema = Type.Object(
     runId: Type.Optional(Type.Union([Id, Type.Null()])),
     /** null = di nuovo da fare. */
     status: Type.Optional(Type.Union([NoteStatusSchema, Type.Null()])),
+    pinned: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

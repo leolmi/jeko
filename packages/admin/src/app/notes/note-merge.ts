@@ -3,9 +3,12 @@ import type { Note } from '@jeko/shared';
 /** Lunghezza massima del testo di una nota (come nel contratto). */
 export const NOTE_MAX = 20_000;
 
-/** Si uniscono solo note diverse, entrambe ancora da fare (non in lavorazione). */
+/**
+ * Si uniscono solo note diverse, entrambe ancora da fare (non in lavorazione). Una nota fissa
+ * non si trascina dentro un'altra: unita, sparirebbe.
+ */
 export function canMerge(from: Note, to: Note): boolean {
-  return from.id !== to.id && !from.status && !to.status;
+  return from.id !== to.id && !from.status && !to.status && !from.pinned;
 }
 
 /** Testo della nota d'arrivo con in fondo quello della nota trascinata; null se troppo lungo. */

@@ -17,6 +17,7 @@ import { noteRoutes } from './routes/notes.js';
 import { projectRoutes } from './routes/projects.js';
 import { remoteRoutes } from './routes/remote.js';
 import { runRoutes } from './routes/runs.js';
+import { sequenceRoutes } from './routes/sequences.js';
 import { settingsRoutes } from './routes/settings.js';
 import { setupRoutes } from './routes/setup.js';
 import { staticRoutes } from './routes/static.js';
@@ -28,6 +29,7 @@ import { RemoteLink } from './remote/link.js';
 import { RemoteStore } from './remote/store.js';
 import { RunnerHub } from './runs/hub.js';
 import { RunStore } from './runs/store.js';
+import { Sequencer } from './sequence/sequencer.js';
 import { ClaudeModelStore } from './settings/claude-models.js';
 import { UsageLimitsStore } from './settings/usage-limits.js';
 import { UserSettingsStore } from './settings/store.js';
@@ -93,6 +95,7 @@ export async function buildApp({
     await templates.seed(seed.templates);
   }
   const claudeModels = new ClaudeModelStore(settingsFile);
+  const usageLimits = new UsageLimitsStore(settingsFile);
   const hub = new RunnerHub(
     runs,
     workflows,
@@ -100,7 +103,7 @@ export async function buildApp({
     projects,
     app.log,
     claudeModels,
-    new UsageLimitsStore(settingsFile),
+    usageLimits,
   );
   if (control)
     hub.useApp({
@@ -125,6 +128,18 @@ export async function buildApp({
   if (pruned) app.log.info(`allegati abbandonati tolti: ${pruned}`);
   await app.register(runRoutes, { runs, workflows, projects, hub, attachments, settings });
   await app.register(statsRoutes, { runs, projects });
+  const sequencer = new Sequencer({
+    dataDir,
+    runs,
+    notes,
+    projects,
+    hub,
+    limits: usageLimits,
+    log: app.log,
+  });
+  await app.register(sequenceRoutes, { sequencer, projects });
+  app.addHook('onReady', async () => sequencer.start());
+  app.addHook('onClose', async () => sequencer.stop());
   const cleanup = new Cleanup({
     dataDir,
     projects,

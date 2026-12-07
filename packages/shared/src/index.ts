@@ -4,5 +4,6 @@ export * from './cleanup.js';
 export * from './knowledge.js';
 export * from './limits.js';
 export * from './protocol.js';
+export * from './sequence.js';
 export * from './validation.js';
 export * from './workflow/index.js';

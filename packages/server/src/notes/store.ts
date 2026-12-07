@@ -45,8 +45,10 @@ export class NoteStore {
       ...(n.projectId && { projectId: n.projectId }),
       ...(n.runId && { runId: n.runId }),
       ...(n.status && { status: n.status }),
+      ...(n.pinned && { pinned: true }),
       updatedAt: now(),
     };
+    if (n.pinned === false) delete updated.pinned;
     if (n.projectId === null) delete updated.projectId;
     if (n.runId === null) delete updated.runId;
     if (n.status === null) delete updated.status;

@@ -1,25 +1,42 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import type { Note, NoteKind } from '@jeko/shared';
+import type { Note, NoteKind, RunMode, Sequence } from '@jeko/shared';
 import { chatRoot, savedAgent, setChatRoot } from '../chat/chat-storage';
 import { chatChain } from '../chat/essential-items';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { Projects } from '../core/projects';
+import { Realtime } from '../core/realtime';
 import { Runs } from '../core/runs';
+import { Sequences } from '../core/sequences';
 import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
 import { Menu, MENU_ITEM } from '../ui/menu';
 import { Segmented, type SegmentOption } from '../ui/segmented';
 import { storage } from '../core/storage';
 import { canMerge, mergedBody, parseCollapsed, toggleId } from './note-merge';
+import {
+  firstLine,
+  fromLocalInput,
+  insertAt,
+  moveAt,
+  queueable,
+  removeAt,
+  splitGroup,
+  toLocalInput,
+} from './note-sequence';
 import { noteChatPlan } from './note-to-chat';
 
 interface Group {
   /** Id del progetto; '' = senza progetto. */
   id: string;
   name: string;
+  /** Note dell'elenco: senza quelle normali in coda o al lavoro nella coda. */
   notes: Note[];
+  /** Coda del progetto, se c'è, con la nota al lavoro e quelle in coda. */
+  seq?: Sequence | undefined;
+  current?: Note | undefined;
+  queue: Note[];
 }
 
 /**
@@ -78,7 +95,7 @@ interface Group {
         @let closed = collapsed().includes(g.id);
         <section class="mt-7">
           <!-- Il gruppo si comprime: resta il nome con il numero delle note. -->
-          <h3 class="mb-2">
+          <h3 class="mb-2 flex items-center gap-2">
             <button
               type="button"
               class="flex items-center gap-1 rounded px-1 text-xs font-medium tracking-wide text-faint uppercase hover:text-fg"
@@ -90,6 +107,149 @@ interface Group {
               <span class="font-normal tabular-nums">({{ g.notes.length }})</span>
             </button>
           </h3>
+          @if (g.id && (!closed || g.seq)) {
+            <!--
+              Coda del progetto: ci si trascinano le note da lavorare in sequenza (le fisse anche
+              più volte) e dentro si riordinano. Sopra lo stato e i comandi.
+            -->
+            <div
+              class="mb-3 rounded-lg border border-dashed px-3 py-2 text-xs"
+              [class]="zoneOn() === g.id ? 'border-accent bg-subtle' : 'border-line'"
+              (dragover)="zoneOver($event, g)"
+              (dragleave)="zoneLeave($event, g)"
+              (drop)="zoneDrop($event, g, null)"
+            >
+              @if (g.seq; as s) {
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <jk-icon name="playlist_play" [size]="16" class="text-accent" />
+                  <span class="font-medium">{{ i18n.t('notes.seq.title') }}</span>
+                  <span class="text-muted tabular-nums">
+                    {{ i18n.t('notes.seq.left', { n: s.noteIds.length + (s.current ? 1 : 0) }) }}
+                    @if (s.done) {
+                      · {{ i18n.t('notes.seq.done', { n: s.done }) }}
+                    }
+                  </span>
+                  <span
+                    [class]="
+                      s.status === 'running' ? 'text-muted' : 'text-amber-700 dark:text-amber-400'
+                    "
+                    >{{ seqState(s) }}</span
+                  >
+                  @if (!s.current && s.status !== 'paused') {
+                    <label class="flex items-center gap-1 text-muted">
+                      {{ i18n.t('notes.seq.startAt') }}
+                      <input
+                        type="datetime-local"
+                        class="jk-input w-auto px-1.5 py-0.5 text-xs"
+                        [value]="startValue(s)"
+                        (change)="setStart(s, $any($event.target).value)"
+                      />
+                    </label>
+                  }
+                  <span class="ml-auto flex items-center gap-1">
+                    @if (s.status === 'running') {
+                      <button
+                        type="button"
+                        class="jk-btn-ghost px-2 py-1 text-xs"
+                        (click)="seqPause(s)"
+                      >
+                        <jk-icon name="pause" [size]="14" />
+                        {{ i18n.t('notes.seq.pause') }}
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="jk-btn-ghost px-2 py-1 text-xs"
+                        (click)="seqResume(s)"
+                      >
+                        <jk-icon name="play_arrow" [size]="14" />
+                        {{ i18n.t('notes.seq.resume') }}
+                      </button>
+                    }
+                    <button
+                      type="button"
+                      class="jk-btn-ghost px-2 py-1 text-xs"
+                      [title]="i18n.t('notes.seq.clear')"
+                      [attr.aria-label]="i18n.t('notes.seq.clear')"
+                      (click)="seqClear(s)"
+                    >
+                      <jk-icon name="playlist_remove" [size]="14" />
+                    </button>
+                  </span>
+                  @if (s.error && s.status !== 'running') {
+                    <p class="w-full truncate font-mono text-faint" [title]="s.error">
+                      {{ s.error }}
+                    </p>
+                  }
+                </div>
+                <ol class="mt-2 flex flex-col gap-1">
+                  @if (g.current; as c) {
+                    <li class="flex items-center gap-2 rounded-md bg-surface px-2 py-1.5">
+                      <jk-icon name="play_arrow" [size]="14" class="shrink-0 text-accent" />
+                      @if (c.pinned) {
+                        <jk-icon name="push_pin" [size]="14" class="shrink-0 text-faint" />
+                      }
+                      <span class="min-w-0 flex-1 truncate" [title]="c.body">{{
+                        firstLine(c.body)
+                      }}</span>
+                      <a
+                        class="shrink-0 text-muted underline hover:text-fg"
+                        [routerLink]="['/runs', s.current!.runId]"
+                        >{{ i18n.t(asks(s) ? 'notes.seq.asks' : 'notes.seq.current') }}</a
+                      >
+                    </li>
+                  }
+                  @for (q of g.queue; track $index) {
+                    <li
+                      class="flex cursor-grab items-center gap-2 rounded-md bg-surface px-2 py-1.5"
+                      [class.ring-2]="chipOn() === g.id + ':' + $index"
+                      [class.ring-accent]="chipOn() === g.id + ':' + $index"
+                      [class.opacity-50]="dragIndex() === $index && dragging()?.id === q.id"
+                      draggable="true"
+                      (dragstart)="chipStart($event, q, $index)"
+                      (dragover)="chipOver($event, g, $index)"
+                      (drop)="zoneDrop($event, g, $index)"
+                      (dragend)="dragEnd()"
+                    >
+                      <span class="w-6 shrink-0 text-right text-faint tabular-nums"
+                        >{{ $index + (g.current ? 2 : 1) }}.</span
+                      >
+                      @if (q.pinned) {
+                        <jk-icon name="push_pin" [size]="14" class="shrink-0 text-faint" />
+                      }
+                      <span class="min-w-0 flex-1 truncate" [title]="q.body">{{
+                        firstLine(q.body)
+                      }}</span>
+                      <button
+                        type="button"
+                        class="shrink-0 rounded p-0.5 text-faint hover:text-fg"
+                        [title]="i18n.t('notes.seq.remove')"
+                        [attr.aria-label]="i18n.t('notes.seq.remove')"
+                        (click)="unqueueAt(g, $index)"
+                      >
+                        <jk-icon name="close" [size]="14" />
+                      </button>
+                    </li>
+                  }
+                </ol>
+              } @else {
+                <div class="flex flex-wrap items-center gap-2 text-faint">
+                  <jk-icon name="playlist_play" [size]="16" />
+                  <span>{{ i18n.t('notes.seq.drop') }}</span>
+                  @if (queueable(g.notes).length) {
+                    <button
+                      type="button"
+                      class="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-muted hover:bg-subtle hover:text-fg"
+                      [title]="i18n.t('notes.seq.start.hint')"
+                      (click)="startQueue(g)"
+                    >
+                      {{ i18n.t('notes.seq.start') }}
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
           <ul class="flex flex-col gap-2" [hidden]="closed">
             @for (n of g.notes; track n.id) {
               <!-- Una nota da fare trascinata su un'altra le aggiunge il suo testo. -->
@@ -100,7 +260,9 @@ interface Group {
                 [class.opacity-50]="dragging()?.id === n.id"
                 [class.ring-2]="dropOn() === n.id"
                 [class.ring-accent]="dropOn() === n.id"
-                [title]="n.status ? '' : i18n.t('notes.merge.drag')"
+                [title]="
+                  n.status ? '' : i18n.t(n.pinned ? 'notes.pinned.drag' : 'notes.merge.drag')
+                "
                 (dragstart)="dragStart($event, n)"
                 (dragover)="dragOver($event, n)"
                 (dragleave)="dragLeave($event, n)"
@@ -165,6 +327,12 @@ interface Group {
                     <jk-md [text]="n.body" />
                     <p class="mt-1 flex items-center gap-2 text-xs text-faint">
                       <span [title]="i18n.dateTime(n.createdAt)">{{ i18n.ago(n.createdAt) }}</span>
+                      @if (n.pinned) {
+                        <span class="flex items-center gap-0.5 text-accent">
+                          <jk-icon name="push_pin" [size]="12" />
+                          {{ i18n.t('notes.pinned') }}
+                        </span>
+                      }
                       @if (notes.isPending(n)) {
                         <span class="text-amber-700 dark:text-amber-400">{{
                           i18n.t(n.projectId ? 'notes.pending' : 'notes.pending.new')
@@ -219,7 +387,28 @@ interface Group {
                         <jk-icon name="arrow_forward" [size]="16" class="text-faint" />
                         {{ i18n.t(n.projectId ? 'notes.toTask' : 'notes.toProject') }}
                       </button>
+                      @if (n.projectId) {
+                        <button
+                          type="button"
+                          role="menuitem"
+                          [class]="ITEM"
+                          (click)="enqueue(g, n)"
+                        >
+                          <jk-icon name="playlist_add" [size]="16" class="text-faint" />
+                          {{ i18n.t('notes.seq.add') }}
+                        </button>
+                      }
                     }
+                    <button
+                      type="button"
+                      role="menuitem"
+                      [class]="ITEM"
+                      [title]="i18n.t('notes.pin.hint')"
+                      (click)="pin(n)"
+                    >
+                      <jk-icon name="push_pin" [size]="16" class="text-faint" />
+                      {{ i18n.t(n.pinned ? 'notes.unpin' : 'notes.pin') }}
+                    </button>
                     <button type="button" role="menuitem" [class]="ITEM" (click)="copy(n)">
                       <jk-icon name="content_copy" [size]="16" class="text-faint" />
                       {{ i18n.t('notes.copy') }}
@@ -258,7 +447,10 @@ export class NotesPage {
   private readonly projects = inject(Projects);
   private readonly router = inject(Router);
   private readonly runs = inject(Runs);
+  protected readonly sequences = inject(Sequences);
+  private readonly realtime = inject(Realtime);
   protected readonly ITEM = MENU_ITEM;
+  protected readonly queueable = queueable;
   /** Chat in partenza da una nota. */
   protected readonly chatting = signal(false);
 
@@ -277,6 +469,12 @@ export class NotesPage {
   /** Nota trascinata e nota su cui cadrebbe. */
   protected readonly dragging = signal<Note | null>(null);
   protected readonly dropOn = signal<string | null>(null);
+  /** Trascinando dalla coda: posizione dell'elemento trascinato. */
+  protected readonly dragIndex = signal<number | null>(null);
+  /** Coda (id del progetto) ed elemento della coda (`progetto:posizione`) su cui cadrebbe. */
+  protected readonly zoneOn = signal<string | null>(null);
+  protected readonly chipOn = signal<string | null>(null);
+  protected readonly firstLine = firstLine;
 
   protected readonly kinds = computed((): SegmentOption<NoteKind>[] => [
     { value: 'idea', label: this.i18n.t('notes.idea'), icon: 'lightbulb' },
@@ -290,10 +488,18 @@ export class NotesPage {
   protected readonly groups = computed((): Group[] => {
     const todo = this.notes.open();
     const groups: Group[] = this.projectOptions()
-      .map((p) => ({ id: p.id, name: p.name, notes: todo.filter((n) => n.projectId === p.id) }))
-      .filter((g) => g.notes.length);
+      .map((p) => {
+        const seq = this.sequences.of(p.id);
+        const { current, queue, rest } = splitGroup(
+          todo.filter((n) => n.projectId === p.id),
+          seq,
+        );
+        return { id: p.id, name: p.name, notes: rest, seq, current, queue };
+      })
+      .filter((g) => g.notes.length || g.seq);
     const loose = todo.filter((n) => !n.projectId);
-    if (loose.length) groups.push({ id: '', name: this.i18n.t('notes.noProject'), notes: loose });
+    if (loose.length)
+      groups.push({ id: '', name: this.i18n.t('notes.noProject'), notes: loose, queue: [] });
     return groups;
   });
 
@@ -386,6 +592,145 @@ export class NotesPage {
     });
   }
 
+  // ---------- coda del progetto ----------
+
+  /** Modalità dei task della coda: l'ultima scelta nel composer. */
+  private mode(): RunMode {
+    const m = storage.get('mode');
+    return m === 'headless' || m === 'interactive' ? m : 'checkpoint';
+  }
+
+  private queueCall(p: Promise<void>): void {
+    this.error.set(false);
+    p.catch(() => this.error.set(true));
+  }
+
+  protected startQueue(g: Group): void {
+    this.queueCall(this.sequences.set(g.id, { noteIds: queueable(g.notes), mode: this.mode() }));
+  }
+
+  /** Mette in coda le note dell'elenco (`ids`), o la crea. */
+  private setQueue(g: Group, noteIds: string[]): void {
+    this.queueCall(this.sequences.set(g.id, g.seq ? { noteIds } : { noteIds, mode: this.mode() }));
+  }
+
+  protected enqueue(g: Group, n: Note): void {
+    this.setQueue(g, insertAt(g.seq?.noteIds ?? [], n.id, null));
+  }
+
+  protected unqueueAt(g: Group, index: number): void {
+    if (g.seq) this.setQueue(g, removeAt(g.seq.noteIds, index));
+  }
+
+  protected pin(n: Note): void {
+    this.notes.pin(n, !n.pinned).catch(() => this.error.set(true));
+  }
+
+  /** Si accetta una nota da fare del progetto (normale e non già in coda) o un elemento della coda. */
+  private accepts(g: Group): boolean {
+    const from = this.dragging();
+    if (!from || from.projectId !== g.id) return false;
+    if (this.dragIndex() !== null) return true;
+    return !from.status && (!!from.pinned || !g.seq?.noteIds.includes(from.id));
+  }
+
+  protected zoneOver(e: DragEvent, g: Group): void {
+    if (!this.accepts(g)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = this.dragIndex() === null ? 'copy' : 'move';
+    this.zoneOn.set(g.id);
+    this.chipOn.set(null);
+  }
+
+  protected zoneLeave(e: DragEvent, g: Group): void {
+    const to = e.relatedTarget as Node | null;
+    if (this.zoneOn() === g.id && !(to && (e.currentTarget as Node).contains(to)))
+      this.zoneOn.set(null);
+  }
+
+  protected chipOver(e: DragEvent, g: Group, index: number): void {
+    if (!this.accepts(g)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.zoneOn.set(g.id);
+    this.chipOn.set(`${g.id}:${index}`);
+  }
+
+  protected chipStart(e: DragEvent, n: Note, index: number): void {
+    this.dragging.set(n);
+    this.dragIndex.set(index);
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', n.body);
+    }
+  }
+
+  /** Nota lasciata nella coda, prima della posizione `before` (null = in fondo). */
+  protected zoneDrop(e: DragEvent, g: Group, before: number | null): void {
+    e.preventDefault();
+    e.stopPropagation();
+    const ok = this.accepts(g);
+    const from = this.dragging();
+    const index = this.dragIndex();
+    this.dragEnd();
+    if (!ok || !from) return;
+    const ids = g.seq?.noteIds ?? [];
+    this.setQueue(g, index === null ? insertAt(ids, from.id, before) : moveAt(ids, index, before));
+  }
+
+  protected seqState(s: Sequence): string {
+    const time = s.until ? this.i18n.time(s.until) : '';
+    if (s.status === 'waiting')
+      return this.i18n.t(
+        s.reason === 'start'
+          ? 'notes.seq.waiting.start'
+          : s.reason === 'network'
+            ? 'notes.seq.waiting.network'
+            : 'notes.seq.waiting.limit',
+        { time },
+      );
+    if (s.status === 'paused')
+      return this.i18n.t(
+        s.reason === 'failed'
+          ? 'notes.seq.paused.failed'
+          : s.reason === 'network'
+            ? 'notes.seq.paused.network'
+            : s.reason === 'interrupted'
+              ? 'notes.seq.paused.interrupted'
+              : 'notes.seq.paused.user',
+      );
+    return this.realtime.runner().connected ? '' : this.i18n.t('notes.seq.offline');
+  }
+
+  /** Il task della nota al lavoro aspetta l'utente (domanda, permesso, approvazione). */
+  protected asks(s: Sequence): boolean {
+    const run = this.runs.list().find((r) => r.id === s.current?.runId);
+    return run?.status === 'waiting' && s.status === 'running';
+  }
+
+  protected startValue(s: Sequence): string {
+    return toLocalInput(s.reason === 'start' ? s.until : undefined);
+  }
+
+  protected setStart(s: Sequence, value: string): void {
+    this.queueCall(
+      this.sequences.set(s.projectId, { noteIds: s.noteIds, startAt: fromLocalInput(value) }),
+    );
+  }
+
+  protected seqPause(s: Sequence): void {
+    this.queueCall(this.sequences.pause(s.projectId));
+  }
+
+  protected seqResume(s: Sequence): void {
+    this.queueCall(this.sequences.resume(s.projectId));
+  }
+
+  protected seqClear(s: Sequence): void {
+    if (!globalThis.confirm(this.i18n.t('notes.seq.clear.confirm'))) return;
+    this.queueCall(this.sequences.remove(s.projectId));
+  }
+
   protected toggleGroup(id: string): void {
     const next = toggleId(this.collapsed(), id);
     this.collapsed.set(next);
@@ -396,14 +741,15 @@ export class NotesPage {
     if (n.status || this.editing() === n.id) return e.preventDefault();
     this.dragging.set(n);
     if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = 'move';
+      // Sulla nota si sposta (unione), nella coda si copia il riferimento.
+      e.dataTransfer.effectAllowed = 'copyMove';
       e.dataTransfer.setData('text/plain', n.body);
     }
   }
 
   protected dragOver(e: DragEvent, n: Note): void {
     const from = this.dragging();
-    if (!from || !canMerge(from, n)) return;
+    if (!from || this.dragIndex() !== null || !canMerge(from, n)) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
     this.dropOn.set(n.id);
@@ -420,8 +766,9 @@ export class NotesPage {
   protected drop(e: DragEvent, to: Note): void {
     e.preventDefault();
     const from = this.dragging();
+    const queued = this.dragIndex() !== null;
     this.dragEnd();
-    if (!from || !canMerge(from, to)) return;
+    if (!from || queued || !canMerge(from, to)) return;
     const body = mergedBody(from, to);
     if (!body) return globalThis.alert(this.i18n.t('notes.merge.tooLong'));
     this.error.set(false);
@@ -434,6 +781,9 @@ export class NotesPage {
   protected dragEnd(): void {
     this.dragging.set(null);
     this.dropOn.set(null);
+    this.dragIndex.set(null);
+    this.zoneOn.set(null);
+    this.chipOn.set(null);
   }
 
   protected copy(n: Note): void {

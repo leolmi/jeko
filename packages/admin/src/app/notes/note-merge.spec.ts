@@ -17,6 +17,9 @@ describe('unione delle note', () => {
     expect(canMerge(a, a)).toBe(false);
     expect(canMerge(a, note('b', 'due', { status: 'working' }))).toBe(false);
     expect(canMerge(note('a', 'uno', { status: 'working' }), note('b', 'due'))).toBe(false);
+    // Una nota fissa riceve testo, ma non sparisce dentro un'altra.
+    expect(canMerge(note('p', 'fissa', { pinned: true }), a)).toBe(false);
+    expect(canMerge(a, note('p', 'fissa', { pinned: true }))).toBe(true);
   });
 
   it('il testo trascinato va in fondo a quello d’arrivo', () => {

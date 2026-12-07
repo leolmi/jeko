@@ -13,6 +13,7 @@ import {
   type Project,
 } from './contract.js';
 import { UsageLimitsSchema, type UsageLimits } from './limits.js';
+import type { Sequence } from './sequence.js';
 import { StepMarkSchema, type StepMark } from './workflow/path.js';
 import { AgentChoiceSchema } from './workflow/schema.js';
 import { AgentUsageSchema, RunEventSchema, RunStateSchema } from './workflow/run.js';
@@ -696,6 +697,8 @@ export type AdminMessage =
   | { type: 'claude.models'; models: ClaudeModels }
   /** Ultimi limiti d'uso dell'abbonamento (null se non ancora noti). */
   | { type: 'limits'; limits: UsageLimits | null }
+  /** Code dei progetti cambiate; le note che toccano vanno rilette. */
+  | { type: 'sequences'; sequences: Sequence[] }
   /** Accesso remoto cambiato: dispositivi o collegamento col relay. */
   | { type: 'remote' };
 
