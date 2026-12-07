@@ -1,6 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { windowModel, type UsageWindow } from '@jeko/shared';
-import { peakNow, percent, usedNow } from '../ui/limits';
+import { elapsed, peakNow, percent, remaining, usedNow } from '../ui/limits';
 import { I18n, type I18nKey } from './i18n';
 import { Projects } from './projects';
 import { Realtime } from './realtime';
@@ -23,7 +23,7 @@ export class UsageLimitsView {
   );
 
   constructor() {
-    setInterval(() => this.now.set(Date.now()), 60_000);
+    setInterval(() => this.now.set(Date.now()), 30_000);
   }
 
   label(id: string): string {
@@ -34,11 +34,28 @@ export class UsageLimitsView {
     return model ? this.i18n.t('limits.window.model', { model }) : id;
   }
 
+  /** Parte della finestra della barra in alto già trascorsa (0..1), null se non si sa. */
+  readonly peakElapsed = computed(() => {
+    const p = this.peak();
+    return p ? elapsed(p, this.now()) : null;
+  });
+
+  /** «si azzera alle 14:30 (tra 2 h 14 min)»; con la data se non è oggi. */
   reset(w: UsageWindow): string {
     if (!w.resetsAt) return '';
-    return Date.parse(w.resetsAt) <= this.now()
-      ? this.i18n.t('limits.resetDone')
-      : this.i18n.t('limits.reset', { when: this.i18n.ago(w.resetsAt) });
+    const at = new Date(w.resetsAt);
+    const now = this.now();
+    if (at.getTime() <= now) return this.i18n.t('limits.resetDone');
+    const today = at.toDateString() === new Date(now).toDateString();
+    const when = today
+      ? this.i18n.time(at)
+      : `${this.i18n.weekday(at)} ${this.i18n.dayMonth(at)} ${this.i18n.time(at)}`;
+    const left = remaining(at.getTime() - now, {
+      d: this.i18n.t('limits.unit.d'),
+      h: this.i18n.t('limits.unit.h'),
+      m: this.i18n.t('limits.unit.m'),
+    });
+    return this.i18n.t(today ? 'limits.resetAt' : 'limits.resetOn', { when, left });
   }
 
   /** Suggerimento della barra in alto. */

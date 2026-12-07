@@ -82,6 +82,16 @@ const SPLASH_MS = 600;
                     [style.background-color]="color(p.utilization)"
                   ></span>
                 </span>
+                <!-- Tempo trascorso della finestra: piena quando si azzera. -->
+                @let e = limits.peakElapsed();
+                @if (e !== null) {
+                  <span class="mt-1 block h-1 w-32 overflow-hidden rounded-full bg-subtle">
+                    <span
+                      class="block h-full rounded-full bg-muted/60 transition-[width]"
+                      [style.width.%]="e * 100"
+                    ></span>
+                  </span>
+                }
               </a>
             }
             <span class="ml-auto flex items-center gap-2 text-xs text-muted" aria-live="polite">

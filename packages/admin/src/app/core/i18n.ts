@@ -108,8 +108,12 @@ const it = {
     'Legge ora i limiti con una richiesta minima a claude (Haiku, senza strumenti)',
   'limits.refresh.empty': 'claude non ha riportato i limiti.',
   'limits.refresh.error': 'Aggiornamento non riuscito: {reason}',
-  'limits.reset': 'si azzera {when}',
+  'limits.resetAt': 'si azzera alle {when} (tra {left})',
+  'limits.resetOn': 'si azzera {when} (tra {left})',
   'limits.resetDone': 'azzerato',
+  'limits.unit.d': 'g',
+  'limits.unit.h': 'h',
+  'limits.unit.m': 'min',
   'limits.window.five_hour': 'Sessione (5 ore)',
   'limits.window.seven_day': 'Settimana, tutti i modelli',
   'limits.window.model': 'Settimana, {model}',
@@ -748,8 +752,12 @@ const en: Record<I18nKey, string> = {
   'limits.refresh.hint': 'Reads the limits now with a minimal request to claude (Haiku, no tools)',
   'limits.refresh.empty': 'claude did not report the limits.',
   'limits.refresh.error': 'Refresh failed: {reason}',
-  'limits.reset': 'resets {when}',
+  'limits.resetAt': 'resets at {when} (in {left})',
+  'limits.resetOn': 'resets {when} (in {left})',
   'limits.resetDone': 'reset',
+  'limits.unit.d': 'd',
+  'limits.unit.h': 'h',
+  'limits.unit.m': 'min',
   'limits.window.five_hour': 'Session (5 hours)',
   'limits.window.seven_day': 'Week, all models',
   'limits.window.model': 'Week, {model}',
@@ -1408,6 +1416,11 @@ export class I18n {
 
   dayMonth(iso: string | Date): string {
     return formatDayMonth(new Date(iso), this.formats.date(), this.lang());
+  }
+
+  /** Giorno della settimana abbreviato (lun, Mon). */
+  weekday(iso: string | Date): string {
+    return new Intl.DateTimeFormat(this.lang(), { weekday: 'short' }).format(new Date(iso));
   }
 
   /** Data e ora, per i tooltip. */
