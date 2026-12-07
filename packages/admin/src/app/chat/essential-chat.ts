@@ -77,7 +77,7 @@ const DRAFT_KEY = 'chat';
         [attr.aria-label]="i18n.t('chat.newIdea')"
         (click)="newIdea()"
       >
-        <jk-icon name="auto_mode" [size]="26" />
+        <jk-icon name="tips_and_updates" [size]="26" />
       </button>
     }
     <div #scroller class="min-h-0 flex-1 overflow-y-auto">
