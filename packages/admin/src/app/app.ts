@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { AppUpdate } from './core/app-update';
 import { I18n, type I18nKey } from './core/i18n';
 import { Notes } from './core/notes';
 import { Projects } from './core/projects';
@@ -49,6 +50,19 @@ const SPLASH_MS = 600;
               }
               <span class="hidden text-xs text-faint sm:inline">{{ i18n.t('app.tagline') }}</span>
             </a>
+            <!-- Una versione nuova: apre il popup per installarla. -->
+            @if (updates.update()?.available && updates.update()?.latest; as v) {
+              <button
+                type="button"
+                class="-ml-3 flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 font-mono text-xs text-accent-fg hover:opacity-90"
+                [title]="i18n.t('update.badge', { v })"
+                [attr.aria-label]="i18n.t('update.badge', { v })"
+                (click)="updates.promptOpen.set(true)"
+              >
+                <jk-icon name="download" [size]="14" />
+                v{{ v }}
+              </button>
+            }
             <!-- Limiti d'uso dell'abbonamento, al centro: la finestra più piena, da verde a rosso. -->
             @if (limits.peak(); as p) {
               <a
@@ -157,6 +171,7 @@ export class App {
   private readonly runs = inject(Runs);
   protected readonly notes = inject(Notes);
   protected readonly limits = inject(UsageLimitsView);
+  protected readonly updates = inject(AppUpdate);
   protected readonly pct = percent;
   protected readonly color = limitColor;
   private readonly minDelay = signal(true);

@@ -13,6 +13,8 @@ export class AppUpdate {
   /** Messaggio dell'ultimo errore di installazione. */
   readonly error = signal<string | null>(null);
   readonly update = computed(() => this.info()?.update ?? null);
+  /** Il popup per installare è aperto (all'avvio o dal pulsante nella barra in alto). */
+  readonly promptOpen = signal(false);
   /** C'è una versione nuova, la cartella è aggiornabile e nessun task è al lavoro. */
   readonly canInstall = computed(
     () => !!this.update()?.available && !this.update()?.blocked && (this.info()?.active ?? 0) === 0,

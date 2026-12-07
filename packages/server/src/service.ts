@@ -33,7 +33,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** Il servizio gira dal bundle (`<app>/server/jeko.js`) e non dai sorgenti. */
 const bundled = basename(fileURLToPath(import.meta.url)) === 'jeko.js';
 const UPDATE_REPO = process.env['JEKO_UPDATE_REPO'] ?? 'leolmi/jeko';
-const UPDATE_EVERY_MS = 6 * 3600_000;
+/** Ogni quanto cercare una release nuova: 2 richieste a GitHub (limite senza login: 60/ora). */
+const UPDATE_EVERY_MS = 3600_000;
 
 /** Workflow e template di serie: nel bundle sono dentro il file, in sviluppo in `shared/`. */
 function builtins(): { workflows: string[]; templates: TemplateFile[] } {

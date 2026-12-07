@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
 import { AppUpdate } from '../core/app-update';
 import { I18n } from '../core/i18n';
 import { storage } from '../core/storage';
@@ -8,10 +8,16 @@ import { Icon } from '../ui/icon';
 const STARTUP_DELAY_MS = 3000;
 /** Versione che l'utente ha scelto di saltare: all'avvio non si propone più. */
 const SKIPPED_KEY = 'update.skipped';
+/**
+ * Ogni quanto rileggere lo stato dal servizio. È una richiesta locale: GitHub lo interroga
+ * solo il servizio, all'avvio e poi ogni ora.
+ */
+const POLL_MS = 10 * 60_000;
 
 /**
  * All'avvio dell'app desktop cerca una versione nuova e, se c'è (e non è stata saltata),
- * la propone in un popup: installa, più tardi o salta questa versione.
+ * la propone in un popup: installa, più tardi o salta questa versione. Il popup si riapre
+ * anche dal pulsante nella barra in alto.
  */
 @Component({
   selector: 'jk-update-prompt',
@@ -91,16 +97,23 @@ const SKIPPED_KEY = 'update.skipped';
 export class UpdatePrompt {
   protected readonly i18n = inject(I18n);
   protected readonly updates = inject(AppUpdate);
-  protected readonly shown = signal(false);
+  protected readonly shown = this.updates.promptOpen;
   protected readonly update = this.updates.update;
 
+  private poll: ReturnType<typeof setInterval> | undefined;
+
   constructor() {
-    setTimeout(() => void this.offer(), STARTUP_DELAY_MS);
+    const start = setTimeout(() => void this.offer(), STARTUP_DELAY_MS);
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(start);
+      clearInterval(this.poll);
+    });
   }
 
   private async offer(): Promise<void> {
     const info = await this.updates.load();
     if (!info?.desktop) return;
+    this.poll = setInterval(() => void this.updates.load(), POLL_MS);
     await this.updates.check();
     const u = this.updates.update();
     if (u?.available && u.latest && storage.get(SKIPPED_KEY) !== u.latest) this.shown.set(true);
