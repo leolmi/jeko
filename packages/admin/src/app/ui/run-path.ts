@@ -6,12 +6,14 @@ import type { Tone } from './mode-tone';
 /** Oltre questi pallini si mostrano i primi e gli ultimi, con "…" in mezzo. */
 const MAX = 12;
 const EDGE = 5;
+/** Lunghezza massima del testo in coda nel tooltip (come i turni, vedi turnTexts). */
+const QUEUED_TEXT = 200;
 
-type Item = { mark: StepMark } | { gap: true };
+type Item = { mark: StepMark; index: number } | { gap: true };
 
 /** Pallini di una sequenza lunga: i primi, un'interruzione e gli ultimi. */
 export function collapsePath(path: StepMark[], max = MAX, edge = EDGE): Item[] {
-  const items = path.map((mark) => ({ mark }));
+  const items = path.map((mark, index) => ({ mark, index }));
   if (path.length <= max) return items;
   return [...items.slice(0, edge), { gap: true }, ...items.slice(-edge)];
 }
@@ -38,8 +40,22 @@ export function collapsePath(path: StepMark[], max = MAX, edge = EDGE): Item[] {
       @if ('gap' in item) {
         <span class="px-0.5 text-[10px] leading-none text-faint">…</span>
       } @else {
-        <span class="size-2 shrink-0 rounded-full" [class]="cls(item.mark)"></span>
+        <span
+          class="size-2 shrink-0 rounded-full"
+          [class]="cls(item.mark)"
+          [attr.title]="turns()[item.index] || null"
+        ></span>
       }
+    }
+    <!-- Messaggi in coda: uniti, partono tutti insieme col turno seguente. -->
+    @for (q of queuedDots(); track $index) {
+      @if ($index > 0 || items().length) {
+        <span class="h-0.5 w-2.5 bg-zinc-300 dark:bg-zinc-700"></span>
+      }
+      <span
+        class="size-2 shrink-0 rounded-full border border-dashed border-zinc-400 dark:border-zinc-500"
+        [attr.title]="queuedTitle()"
+      ></span>
     }
   `,
 })
@@ -49,8 +65,21 @@ export class RunPath {
   readonly tone = input.required<Tone>();
   /** Richiesta libera: i pallini sono i turni, non i passi di un workflow. */
   readonly direct = input(false);
+  /** Richieste in coda, ancora da mandare. */
+  readonly queued = input(0);
+  /** Task diretto: il messaggio di ciascun turno, mostrato sul suo pallino. */
+  readonly turns = input<string[]>([]);
+  /** Testo dei messaggi in coda, mostrato sui pallini tratteggiati. */
+  readonly queuedText = input('');
 
   protected readonly items = computed(() => collapsePath(this.path()));
+  protected readonly queuedDots = computed(() => Array.from({ length: this.queued() }));
+  /** Testo in coda accorciato come quello dei turni. */
+  protected readonly queuedTitle = computed(() => {
+    const t = this.queuedText().trim();
+    if (!t) return null;
+    return t.length > QUEUED_TEXT ? `${t.slice(0, QUEUED_TEXT - 1)}…` : t;
+  });
 
   protected readonly label = computed(() => {
     const p = this.path();
@@ -61,7 +90,10 @@ export class RunPath {
           n: p.filter((m) => m === 'done' || m === 'skipped' || m === 'failed').length,
           total: p.length,
         });
-    return failed ? `${text} · ${this.i18n.t('path.failed', { n: failed })}` : text;
+    const parts = [text];
+    if (failed) parts.push(this.i18n.t('path.failed', { n: failed }));
+    if (this.queued()) parts.push(this.i18n.t('path.queued', { n: this.queued() }));
+    return parts.join(' · ');
   });
 
   /** Il tratto prima dell'elemento `i` è colorato se il percorso è già arrivato lì. */

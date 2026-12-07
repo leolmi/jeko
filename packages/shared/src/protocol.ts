@@ -164,6 +164,8 @@ export type ExternalSession = Static<typeof ExternalSessionSchema>;
 export const QueuedMessageSchema = Type.Object({
   text: Type.String(),
   attachments: Type.Optional(Attachments),
+  /** Messaggi uniti in questo (assente = 1). */
+  count: Type.Optional(Type.Integer({ minimum: 1 })),
   at: Timestamp,
 });
 export type QueuedMessage = Static<typeof QueuedMessageSchema>;
@@ -584,6 +586,8 @@ export const RunSummarySchema = Type.Object({
   usage: Type.Union([AgentUsageSchema, Type.Null()]),
   /** Percorso per l'elenco dei task: passi del workflow o turni del task diretto. */
   path: Type.Array(StepMarkSchema),
+  /** Task diretto: il messaggio di ciascun turno, nell'ordine dei pallini (accorciato). */
+  turns: Type.Optional(Type.Array(Type.String())),
   /** Task da cui questo continua, se c'è. */
   from: Type.Optional(Id),
   /**
@@ -679,7 +683,7 @@ export type AdminMessage =
   | { type: 'run.event'; runId: string; record: RunEventRecord }
   | { type: 'run.prompt'; runId: string; prompt: PromptRecord }
   /** Percorso aggiornato della run, per l'elenco dei task. */
-  | { type: 'run.path'; runId: string; path: StepMark[] }
+  | { type: 'run.path'; runId: string; path: StepMark[]; turns?: string[] }
   /** Sessione del task aperta fuori da Jeko (pausa), o ripresa (null). */
   | { type: 'run.external'; runId: string; external: ExternalSession | null }
   /** Messaggio in coda del task cambiato (null: inviato o tolto). */

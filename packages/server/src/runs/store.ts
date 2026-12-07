@@ -6,6 +6,7 @@ import {
   DIRECT_WORKFLOW,
   FINAL_STATUSES,
   runPath,
+  turnTexts,
   type AgentChoice,
   type Answer,
   type Attachment,
@@ -88,7 +89,7 @@ export interface RunLaunch {
 }
 
 /** Contenuto di `runs/<id>/run.json`: la run con le sue richieste all'utente. */
-export interface RunFile extends Omit<RunSummary, 'usage' | 'path' | 'agent'> {
+export interface RunFile extends Omit<RunSummary, 'usage' | 'path' | 'turns' | 'agent'> {
   inputs: Record<string, string> | null;
   state: RunState | null;
   definition: Workflow | null;
@@ -133,6 +134,7 @@ const summary = ({
   ...(agent && Object.keys(agent).length && { agent }),
   usage: state?.usage ?? null,
   path: runPath({ ...run, definition, state, prompts }),
+  ...(run.workflow === DIRECT_WORKFLOW && { turns: turnTexts({ ...run, prompts }) }),
 });
 
 const publicPrompt = ({ answeredAt: _, ...p }: RunFile['prompts'][number]): PromptRecord => p;
@@ -347,6 +349,7 @@ export class RunStore {
     const queued: QueuedMessage = {
       text: prev ? `${prev.text}\n\n${text}` : text,
       ...(all.length && { attachments: all }),
+      ...(prev && { count: (prev.count ?? 1) + 1 }),
       at: now(),
     };
     this.write({ ...run, queued, updatedAt: now() });

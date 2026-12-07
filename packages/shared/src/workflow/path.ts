@@ -55,3 +55,39 @@ export function runPath({ workflow, status, definition, state, prompts }: PathIn
     return i < index ? 'skipped' : 'pending';
   });
 }
+
+/** Lunghezza massima del testo di un turno nell'elenco dei task. */
+const TURN_TEXT = 200;
+/** Come `collapsePath` nell'admin: oltre TURN_MAX pallini si vedono solo i bordi. */
+const TURN_MAX = 12;
+const TURN_EDGE = 5;
+
+interface TurnsInput {
+  workflow: string;
+  request: string;
+  blank?: boolean;
+  prompts?: {
+    prompt: { stepId?: string };
+    answer?: { kind: string; value?: unknown } | null;
+  }[];
+}
+
+/**
+ * Task diretto: il messaggio che ha avviato ciascun turno, nell'ordine dei pallini (la
+ * richiesta, poi i messaggi seguenti). Accorciato; vuoto per i workflow.
+ */
+export function turnTexts({ workflow, request, blank, prompts }: TurnsInput): string[] {
+  if (workflow !== DIRECT_WORKFLOW) return [];
+  const texts = blank ? [] : [request];
+  for (const { prompt, answer } of prompts ?? []) {
+    if (prompt.stepId !== DIRECT_FOLLOW_UP || answer?.kind !== 'ask') continue;
+    const text = typeof answer.value === 'string' ? answer.value.trim() : '';
+    if (text) texts.push(text);
+  }
+  // Oltre i 12 pallini l'elenco mostra i primi 5 e gli ultimi 5 (più quello in corso):
+  // i testi di mezzo non si vedono, restano vuoti per non appesantire i messaggi.
+  return texts.map((t, i) => {
+    if (texts.length > TURN_MAX && i >= TURN_EDGE && i < texts.length - TURN_EDGE - 1) return '';
+    return t.length > TURN_TEXT ? `${t.slice(0, TURN_TEXT - 1)}…` : t;
+  });
+}

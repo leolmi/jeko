@@ -135,8 +135,15 @@ import { Status } from '../ui/status';
                 ></span>
                 <span class="flex min-w-0 flex-1 flex-col gap-1.5">
                   <span class="truncate text-sm">{{ t.request || i18n.t('tasks.blank') }}</span>
-                  @if (t.path.length) {
-                    <jk-run-path [path]="t.path" [tone]="tone" [direct]="tone === tones.direct" />
+                  @if (t.path.length || t.queued) {
+                    <jk-run-path
+                      [path]="t.path"
+                      [tone]="tone"
+                      [direct]="tone === tones.direct"
+                      [queued]="t.queued ? (t.queued.count ?? 1) : 0"
+                      [queuedText]="t.queued?.text ?? ''"
+                      [turns]="t.turns ?? []"
+                    />
                   }
                 </span>
                 <span class="shrink-0 text-xs text-faint" [title]="i18n.dateTime(t.createdAt)">{{

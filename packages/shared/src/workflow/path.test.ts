@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { directWorkflow, DIRECT_FOLLOW_UP } from './direct.js';
-import { runPath } from './path.js';
+import { runPath, turnTexts } from './path.js';
 import type { RunState } from './run.js';
 import type { Workflow } from './schema.js';
 
@@ -69,5 +69,32 @@ describe('percorso delle run', () => {
     expect(
       runPath({ workflow: 'diretto', status: 'waiting', definition, state: s, prompts }),
     ).toEqual(['done', 'done', 'failed']);
+  });
+
+  it('task diretto: il messaggio di ogni turno, nell’ordine', () => {
+    const ask = (value: string) => ({
+      prompt: { stepId: DIRECT_FOLLOW_UP },
+      answer: { kind: 'ask', value },
+    });
+    const prompts = [ask('secondo'), { prompt: { stepId: 'altro' } }, ask('  '), ask('terzo')];
+    expect(turnTexts({ workflow: 'diretto', request: 'primo', prompts })).toEqual([
+      'primo',
+      'secondo',
+      'terzo',
+    ]);
+    // Nuova sessione: la richiesta è il primo messaggio.
+    expect(turnTexts({ workflow: 'diretto', request: 'secondo', blank: true, prompts })).toEqual([
+      'secondo',
+      'terzo',
+    ]);
+    expect(turnTexts({ workflow: 'demo', request: 'x' })).toEqual([]);
+    expect(turnTexts({ workflow: 'diretto', request: 'a'.repeat(300) })[0]).toHaveLength(200);
+    // Tanti turni: i testi di mezzo, che l'elenco non mostra, restano vuoti.
+    const many = Array.from({ length: 19 }, (_, i) => ask(`t${i + 2}`));
+    const texts = turnTexts({ workflow: 'diretto', request: 't1', prompts: many });
+    expect(texts).toHaveLength(20);
+    expect(texts.slice(0, 5)).toEqual(['t1', 't2', 't3', 't4', 't5']);
+    expect(texts.slice(5, 14).every((t) => t === '')).toBe(true);
+    expect(texts.slice(14)).toEqual(['t15', 't16', 't17', 't18', 't19', 't20']);
   });
 });

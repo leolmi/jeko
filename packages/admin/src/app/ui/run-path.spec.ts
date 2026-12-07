@@ -11,6 +11,6 @@ describe('pallini del percorso', () => {
     const items = collapsePath(path, 12, 5);
     expect(items).toHaveLength(11);
     expect(items[5]).toEqual({ gap: true });
-    expect(items.at(-1)).toEqual({ mark: 'current' });
+    expect(items.at(-1)).toEqual({ mark: 'current', index: 19 });
   });
 });

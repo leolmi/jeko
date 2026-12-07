@@ -55,8 +55,10 @@ export class Runs {
     rt.on((msg) => {
       if (msg.type === 'runs.removed') return this.drop(msg.ids);
       if (msg.type === 'run.path') {
-        const { runId, path } = msg;
-        return this.list.update((runs) => runs.map((r) => (r.id === runId ? { ...r, path } : r)));
+        const { runId, path, turns } = msg;
+        return this.list.update((runs) =>
+          runs.map((r) => (r.id === runId ? { ...r, path, ...(turns && { turns }) } : r)),
+        );
       }
       if (msg.type === 'run.external') {
         const { runId, external } = msg;

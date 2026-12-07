@@ -824,7 +824,13 @@ export class RunnerHub {
 
   private async sendPath(runId: string): Promise<void> {
     const run = await this.runs.get(runId);
-    if (run) this.broadcast({ type: 'run.path', runId, path: run.path });
+    if (run)
+      this.broadcast({
+        type: 'run.path',
+        runId,
+        path: run.path,
+        ...(run.turns && { turns: run.turns }),
+      });
   }
 
   private sendRunner(msg: ServerToRunner): boolean {

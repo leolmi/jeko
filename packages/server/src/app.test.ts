@@ -335,7 +335,7 @@ describe('server', () => {
     // Al lavoro: i messaggi aspettano, uniti in uno solo, e nessun task nuovo.
     expect((await enqueue('primo')).json()).toEqual({ sent: false });
     expect((await enqueue('secondo')).json()).toEqual({ sent: false });
-    expect((await runs.get(id))?.queued?.text).toBe('primo\n\nsecondo');
+    expect((await runs.get(id))?.queued).toMatchObject({ text: 'primo\n\nsecondo', count: 2 });
     expect((await runs.list()).length).toBe(before);
 
     // Si può togliere, e rimettere.
