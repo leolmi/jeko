@@ -134,11 +134,11 @@ export type TaskProcess = Static<typeof TaskProcessSchema>;
 
 // ---------- WebSocket runner ↔ server ----------
 
-/** Programma del PC con cui aprire la cartella di un progetto. */
+/** Programma del PC con cui aprire la cartella di un progetto (`files`: Esplora risorse, Finder…). */
 export const OpenTargetSchema = Type.Object({
   id: Type.String({ minLength: 1, maxLength: 200 }),
   label: Type.String(),
-  kind: Type.Union([Type.Literal('terminal'), Type.Literal('ide')]),
+  kind: Type.Union([Type.Literal('files'), Type.Literal('terminal'), Type.Literal('ide')]),
 });
 export type OpenTarget = Static<typeof OpenTargetSchema>;
 

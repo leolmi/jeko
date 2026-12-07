@@ -243,7 +243,11 @@ const linuxOpeners: OpenerFinder = async () => {
       .find((f) => f !== undefined);
     return file ? [{ id, label, kind: 'ide', open: (cwd) => launch(file, [cwd], cwd) }] : [];
   });
-  return [...terminals, ...ides];
+  const xdg = command('xdg-open', dirs);
+  const files: Opener[] = xdg
+    ? [{ id: 'files', label: 'File', kind: 'files', open: (cwd) => launch(xdg, [cwd], cwd) }]
+    : [];
+  return [...files, ...terminals, ...ides];
 };
 
 /** App in /Applications (o in quella dell'utente): si aprono con `open -a`. */
@@ -259,6 +263,7 @@ const macOpeners: OpenerFinder = async () => {
     return app ? [{ id, label, kind, open: (cwd) => launch('open', ['-a', app, cwd], cwd) }] : [];
   };
   return [
+    { id: 'finder', label: 'Finder', kind: 'files', open: (cwd) => launch('open', [cwd], cwd) },
     ...opener('terminal', 'terminal', 'Terminal', 'Terminal'),
     ...opener('terminal', 'iterm', 'iTerm', 'iTerm'),
     ...opener('terminal', 'warp', 'Warp', 'Warp'),

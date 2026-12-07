@@ -82,7 +82,7 @@ export interface OpenWithResponse {
   /** Cartella in cui l'ha aperto. */
   cwd: string;
   /** Programmi installati con cui aprire la cartella. */
-  programs: { id: string; label: string; kind: 'terminal' | 'ide' }[];
+  programs: { id: string; label: string; kind: 'files' | 'terminal' | 'ide' }[];
 }
 
 export const APPROVAL_PATH = '/approval';

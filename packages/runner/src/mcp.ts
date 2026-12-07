@@ -64,18 +64,19 @@ const NEW_SESSION_DESCRIPTION =
 
 const OPEN_WITH_DESCRIPTION =
   'Chat essenziale di Jeko: apre sul PC la cartella del progetto di questo task con un ' +
-  "terminale (PowerShell, cmd, Bash…) o un IDE (VS Code…), in una finestra dell'utente. Usalo " +
-  "quando l'utente chiede di aprire una console, un terminale, una shell o un editor sul " +
+  'terminale (PowerShell, cmd, Bash…), un IDE (VS Code…) o Esplora risorse (Finder sul Mac), in ' +
+  "una finestra dell'utente. Usalo quando l'utente chiede di aprire una console, un terminale, " +
+  'una shell, un editor o la cartella sul ' +
   'progetto. Senza `program`, o se non si trova, restituisce i programmi installati: scegli ' +
   'quello giusto e richiamalo, o chiedi all’utente se non è chiaro. Non serve per eseguire ' +
   'comandi: quello che si scrive nella finestra non passa da Jeko.';
 
+const KIND_TEXT = { files: 'gestore dei file', terminal: 'terminale', ide: 'IDE' } as const;
+
 /** Testo per claude dell'esito di `open_with`. */
 export function openWithText(r: OpenWithResponse, program?: string): string {
   const list = r.programs.length
-    ? r.programs
-        .map((p) => `- ${p.id}: ${p.label} (${p.kind === 'ide' ? 'IDE' : 'terminale'})`)
-        .join('\n')
+    ? r.programs.map((p) => `- ${p.id}: ${p.label} (${KIND_TEXT[p.kind]})`).join('\n')
     : '(nessuno)';
   if (r.opened) return `Aperto ${r.opened} nella cartella ${r.cwd}.`;
   const head = program?.trim()

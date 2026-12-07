@@ -160,6 +160,7 @@ const it = {
   'open.loading': 'Cerco i programmi…',
   'open.unavailable': 'Runner non collegato',
   'open.empty': 'Nessun programma trovato',
+  'open.explorer': 'Esplora risorse',
   'open.session': 'Sessione del task',
   'open.session.closed':
     'La sessione non esiste più nell’agente (eliminata?): il task è stato chiuso. Se serve, creane uno nuovo.',
@@ -811,6 +812,7 @@ const en: Record<I18nKey, string> = {
   'open.loading': 'Looking for programs…',
   'open.unavailable': 'Runner not connected',
   'open.empty': 'No program found',
+  'open.explorer': 'File Explorer',
   'open.session': 'Task session',
   'open.session.closed':
     'The session no longer exists in the agent (deleted?): the task was closed. Create a new one if needed.',

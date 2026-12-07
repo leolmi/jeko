@@ -18,7 +18,7 @@ import { Menu, MENU_ITEM } from '../ui/menu';
 
 /**
  * Menu "+" della chat essenziale: collega file del PC e, se la chat lavora a un progetto, apre
- * la sua cartella con un terminale o un IDE (sottomenu accanto, o al posto del menu sugli schermi
+ * la sua cartella con Esplora risorse, un terminale o un IDE (sottomenu accanto, o al posto del menu sugli schermi
  * stretti) o ne copia il percorso.
  */
 @Component({
@@ -35,6 +35,15 @@ import { Menu, MENU_ITEM } from '../ui/menu';
       <jk-icon trigger name="add" [size]="20" />
       <!-- I programmi con cui aprire la cartella: accanto al menu o al suo posto. -->
       <ng-template #programs>
+        @for (t of files(); track t.id) {
+          <button type="button" role="menuitem" [class]="ITEM" (click)="openWith(t.id)">
+            <jk-icon name="folder_open" [size]="16" class="text-faint" />
+            {{ t.id === 'explorer' ? i18n.t('open.explorer') : t.label }}
+          </button>
+        }
+        @if (files().length && (terminals().length || ides().length)) {
+          <div class="mx-1 my-1 h-px bg-line"></div>
+        }
         @for (t of terminals(); track t.id) {
           <button type="button" role="menuitem" [class]="ITEM" (click)="openWith(t.id)">
             <jk-icon name="terminal" [size]="16" class="text-faint" />
@@ -141,6 +150,7 @@ export class ChatActions {
     return !!s && s !== 'inline' && s.right !== undefined;
   });
   protected readonly error = signal(false);
+  protected readonly files = computed(() => this.ofKind('files'));
   protected readonly terminals = computed(() => this.ofKind('terminal'));
   protected readonly ides = computed(() => this.ofKind('ide'));
   protected readonly emptyLabel = computed(() => {

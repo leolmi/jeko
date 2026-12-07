@@ -37,6 +37,15 @@ import { Menu, MENU_ITEM } from './menu';
         }
         <div class="mx-1 my-1 h-px bg-line"></div>
       }
+      @for (t of files(); track t.id) {
+        <button type="button" role="menuitem" [class]="ITEM" (click)="open(t.id)">
+          <jk-icon name="folder_open" [size]="16" class="text-faint" />
+          {{ t.id === 'explorer' ? i18n.t('open.explorer') : t.label }}
+        </button>
+      }
+      @if (files().length && (terminals().length || ides().length)) {
+        <div class="mx-1 my-1 h-px bg-line"></div>
+      }
       @for (t of terminals(); track t.id) {
         <button type="button" role="menuitem" [class]="ITEM" (click)="open(t.id)">
           <jk-icon name="terminal" [size]="16" class="text-faint" />
@@ -71,6 +80,7 @@ export class OpenWith {
   protected readonly ITEM = MENU_ITEM;
   protected readonly error = signal(false);
   protected readonly sessions = signal<OpenTarget[]>([]);
+  protected readonly files = computed(() => this.ofKind('files'));
   protected readonly terminals = computed(() => this.ofKind('terminal'));
   protected readonly ides = computed(() => this.ofKind('ide'));
   protected readonly emptyLabel = computed(() => {

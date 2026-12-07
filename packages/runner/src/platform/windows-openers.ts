@@ -177,6 +177,12 @@ async function visualStudio(env: Env): Promise<Opener[]> {
 export function windowsOpeners(env: Env = process.env): OpenerFinder {
   return async () => {
     const [shells, vs] = await Promise.all([terminals(env), visualStudio(env)]);
-    return [...shells, ...editors(env), ...jetbrains(env), ...vs];
+    const explorer: Opener = {
+      id: 'explorer',
+      label: 'Esplora risorse',
+      kind: 'files',
+      open: (cwd) => launch(join(env['SystemRoot'] ?? 'C:\\Windows', 'explorer.exe'), [cwd], cwd),
+    };
+    return [explorer, ...shells, ...editors(env), ...jetbrains(env), ...vs];
   };
 }
