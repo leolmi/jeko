@@ -39,12 +39,14 @@ export function previewKind(a: Pick<Attachment, 'kind' | 'mime'>): 'image' | 'fr
   return FRAMED.test(a.mime) ? 'frame' : 'none';
 }
 
-/** Dimensione leggibile: 512 B, 1,2 KB, 3,4 MB. */
+/** Dimensione leggibile: 512 B, 1,2 KB, 3,4 MB, 5,6 GB. */
 export function formatSize(bytes: number, locale = 'it'): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
+  const mb = kb / 1024;
   const fmt = (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 1 });
-  return kb < 1024 ? `${fmt(kb)} KB` : `${fmt(kb / 1024)} MB`;
+  if (kb < 1024) return `${fmt(kb)} KB`;
+  return mb < 1024 ? `${fmt(mb)} MB` : `${fmt(mb / 1024)} GB`;
 }
 
 /** Percorso assoluto: `C:\…`, `\\server\…` o `/…` (seguito da un nome). */

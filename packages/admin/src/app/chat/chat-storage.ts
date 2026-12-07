@@ -1,8 +1,19 @@
+import { signal } from '@angular/core';
 import type { AgentChoice } from '@jeko/shared';
 import { storage } from '../core/storage';
 
 /** Primo task della chat essenziale in corso. */
 export const CHAT_ROOT_KEY = 'chat';
+
+const root = signal<string | null>(storage.get(CHAT_ROOT_KEY) || null);
+/** Primo task della chat in corso, condiviso tra la chat e la barra laterale; null = nessuna. */
+export const chatRoot = root.asReadonly();
+
+/** Cambia la chat in corso e la ricorda. */
+export function setChatRoot(id: string | null): void {
+  root.set(id);
+  storage.set(CHAT_ROOT_KEY, id ?? '');
+}
 /** Modello e ragionamento scelti per la chat essenziale. */
 export const CHAT_AGENT_KEY = 'chat.agent';
 

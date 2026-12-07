@@ -35,7 +35,8 @@ import { Md } from '../ui/md';
 import { AttachmentChips } from '../workspace/attachment-chips';
 import { pastedPaths } from '../workspace/attachment-list';
 import { AttachmentPreview } from '../workspace/attachment-preview';
-import { CHAT_AGENT_KEY, CHAT_ROOT_KEY, savedAgent } from './chat-storage';
+import { ChatActions } from './chat-actions';
+import { CHAT_AGENT_KEY, chatRoot, savedAgent, setChatRoot } from './chat-storage';
 import { chatChain, essentialItems, pendingPrompt } from './essential-items';
 import { PromptCard } from './prompt-card';
 import { nextPhrase, workingPhrases } from './working-phrase';
@@ -43,7 +44,6 @@ import { nextPhrase, workingPhrases } from './working-phrase';
 /** Ogni quanto cambia la frase di attesa. */
 const PHRASE_MS = 6000;
 
-const ROOT_KEY = CHAT_ROOT_KEY;
 const AGENT_KEY = CHAT_AGENT_KEY;
 /** Allegati non ancora inviati della chat essenziale (come quelli di un progetto). */
 const DRAFT_KEY = 'chat';
@@ -60,6 +60,7 @@ const DRAFT_KEY = 'chat';
     AgentChoiceSelect,
     AttachmentChips,
     AttachmentPreview,
+    ChatActions,
     Icon,
     Md,
     PromptCard,
@@ -188,17 +189,13 @@ const DRAFT_KEY = 'chat';
             >
           </p>
         }
-        <!-- Collega file del PC: il dialogo si apre col runner, i file restano dove sono. -->
-        <button
-          type="button"
-          class="jk-btn-ghost ml-auto px-1.5 py-1"
-          [title]="i18n.t('attach.pick')"
-          [attr.aria-label]="i18n.t('attach.pick')"
-          [disabled]="!rt.runner().connected"
-          (click)="pickFiles()"
-        >
-          <jk-icon name="attach_file" [size]="18" />
-        </button>
+        <!-- Menu "+": collega file del PC, apre la cartella del progetto, ne copia il percorso. -->
+        <jk-chat-actions
+          class="ml-auto"
+          [project]="actionsProject()"
+          [connected]="rt.runner().connected"
+          (pick)="pickFiles()"
+        />
         <!-- Modello e ragionamento: si scelgono per la chat nuova; dopo, sono quelli del task. -->
         <jk-agent-choice
           [up]="true"
@@ -295,7 +292,7 @@ export class EssentialChat {
   protected readonly attachError = signal('');
 
   /** Primo task della chat in corso; null = pagina vuota. */
-  private readonly root = signal<string | null>(storage.get(ROOT_KEY) || null);
+  private readonly root = chatRoot;
   /** Dettagli dei task della chat, per id. */
   private readonly details = signal<Record<string, RunDetail>>({});
   protected readonly draft = signal('');
@@ -337,6 +334,11 @@ export class EssentialChat {
     if (!run?.parent) return null;
     const path = run.cwd ?? '';
     return { name: this.projects.of(run)?.name ?? path, path, runId: run.id };
+  });
+  /** Progetto per il menu "+": solo se è tra quelli di Jeko (la cartella si apre per id). */
+  protected readonly actionsProject = computed(() => {
+    const p = this.projects.of(this.chain().at(-1));
+    return this.project() && p ? { id: p.id, path: p.path } : null;
   });
   /** Prima riga: la domanda sul progetto o, dopo una nuova sessione, da dove ripartire. */
   protected readonly startText = computed(() => {
@@ -385,7 +387,6 @@ export class EssentialChat {
   });
 
   constructor() {
-    effect(() => storage.set(ROOT_KEY, this.root() ?? ''));
     effect(() => storage.set(AGENT_KEY, JSON.stringify(this.agent())));
     // Carica i task della chat che mancano (anche quello nuovo dopo un passaggio).
     effect(() => {
@@ -518,7 +519,7 @@ export class EssentialChat {
     this.runs.start(Object.keys(agent).length ? { ...body, agent } : body).subscribe({
       next: (run) => {
         this.details.set({});
-        this.root.set(run.id);
+        setChatRoot(run.id);
         done();
       },
       error: fail,
@@ -665,7 +666,7 @@ export class EssentialChat {
     const project = this.projects.of(this.chain().at(-1))?.name;
     const clear = () => {
       this.resetting.set(false);
-      this.root.set(null);
+      setChatRoot(null);
       this.details.set({});
       this.error.set(null);
     };

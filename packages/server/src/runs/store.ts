@@ -200,6 +200,11 @@ export class RunStore {
       .map(summary);
   }
 
+  /** Cartella di una run (eventi, richieste, allegati). */
+  dirOf(id: string): string {
+    return join(this.dir, id);
+  }
+
   /** Run attive: in coda o al lavoro (quelle ferme a una richiesta all'utente no). */
   get activeCount(): number {
     return [...this.runs.values()].filter((r) => r.status === 'queued' || r.status === 'running')

@@ -6,6 +6,9 @@ import { I18n, type I18nKey } from './core/i18n';
 import { Notes } from './core/notes';
 import { Projects } from './core/projects';
 import { Realtime } from './core/realtime';
+import { Runs } from './core/runs';
+import { chatRoot } from './chat/chat-storage';
+import { chatChain } from './chat/essential-items';
 import { Settings } from './core/settings';
 import { Setup } from './core/setup';
 import { Theme } from './core/theme';
@@ -100,7 +103,8 @@ const SPLASH_MS = 600;
                 >
                   <jk-icon [name]="l.icon" [size]="22" />
                   <!-- Sui progetti, come nell'elenco: pulsa se un task lavora, cerchio se aspetta te. -->
-                  @if (l.section === 'projects' && activity(); as a) {
+                  <!-- Sulla chat essenziale, mentre lavora a un progetto. -->
+                  @if (badge(l.section); as a) {
                     <span
                       class="absolute top-0.5 right-0.5 flex size-3.5 items-center justify-center rounded-full bg-surface"
                       [class]="a.status === 'waiting' ? 'border-[1.5px] ' + a.tone.ringBorder : ''"
@@ -150,6 +154,7 @@ export class App {
   protected readonly rt = inject(Realtime);
   protected readonly setup = inject(Setup);
   private readonly projects = inject(Projects);
+  private readonly runs = inject(Runs);
   protected readonly notes = inject(Notes);
   protected readonly limits = inject(UsageLimitsView);
   protected readonly pct = percent;
@@ -187,9 +192,20 @@ export class App {
     }
     return null;
   });
+  /** La chat essenziale al lavoro: il suo ultimo task gira o aspetta che si liberi il progetto. */
+  protected readonly chatActivity = computed(() => {
+    const run = chatChain(chatRoot(), this.runs.list()).at(-1);
+    if (run?.status !== 'running' && run?.status !== 'queued') return null;
+    return { status: run.status, tone: runTone(run) };
+  });
+
+  protected badge(section: string) {
+    if (section === 'projects') return this.activity();
+    return section === 'chat' ? this.chatActivity() : null;
+  }
 
   protected linkTitle(l: { section: string; label: I18nKey }): string {
-    const a = l.section === 'projects' ? this.activity() : null;
+    const a = this.badge(l.section);
     const name = this.i18n.t(l.label);
     const todo = l.section === 'note' ? this.notes.todo().length : 0;
     if (todo) return `${name} · ${todo}`;

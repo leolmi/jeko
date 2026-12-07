@@ -9,7 +9,9 @@ import { SettingsFile } from './data/files.js';
 import { NoteStore } from './notes/store.js';
 import { ProjectStore } from './projects/store.js';
 import { TemplateStore, type TemplateFile } from './projects/templates.js';
+import { Cleanup } from './cleanup/cleanup.js';
 import { appRoutes, type AppControl } from './routes/app.js';
+import { cleanupRoutes } from './routes/cleanup.js';
 import { attachmentRoutes } from './routes/attachments.js';
 import { noteRoutes } from './routes/notes.js';
 import { projectRoutes } from './routes/projects.js';
@@ -44,6 +46,9 @@ export interface AppOptions {
   seed?: { workflows: string[]; templates: TemplateFile[] } | undefined;
   /** Relay su questo PC: pagina remota da servire (nel bundle) e porta (0 nei test). */
   relay?: { publicDir?: string | undefined; port?: number } | undefined;
+  /** Pulizia: sessioni di claude e registri (di serie `~/.claude/projects` e `<dati>/../logs`). */
+  claudeDir?: string | undefined;
+  logsDir?: string | undefined;
 }
 
 /** Origini ammesse: solo pagine servite dal PC stesso (l'app, `ng serve`). */
@@ -60,6 +65,8 @@ export async function buildApp({
   control,
   seed,
   relay: relayOptions,
+  claudeDir,
+  logsDir,
 }: AppOptions): Promise<JekoApp> {
   const app = Fastify({ logger }).withTypeProvider<TypeBoxTypeProvider>();
 
@@ -118,6 +125,15 @@ export async function buildApp({
   if (pruned) app.log.info(`allegati abbandonati tolti: ${pruned}`);
   await app.register(runRoutes, { runs, workflows, projects, hub, attachments, settings });
   await app.register(statsRoutes, { runs, projects });
+  const cleanup = new Cleanup({
+    dataDir,
+    projects,
+    runs,
+    claudeDir,
+    logsDir,
+    runsRemoved: (ids) => hub.runsRemoved(ids),
+  });
+  await app.register(cleanupRoutes, { cleanup });
   await app.register(setupRoutes, { settings: settingsFile, workflows, hub, version: VERSION });
   await app.register(settingsRoutes, { settings, hub });
   await app.register(appRoutes, { control, runs, version: VERSION });

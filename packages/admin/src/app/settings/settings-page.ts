@@ -5,6 +5,7 @@ import { Setup } from '../core/setup';
 import { Icon } from '../ui/icon';
 import { UserSettings } from '../ui/user-settings';
 import { AgentSettings } from './agent-settings';
+import { CleanupSettings } from './cleanup-settings';
 import { FormatSettings } from './format-settings';
 import { LimitsSettings } from './limits-settings';
 import { RemoteSettings } from './remote-settings';
@@ -20,6 +21,7 @@ import { SessionSettings } from './session-settings';
     LimitsSettings,
     FormatSettings,
     RemoteSettings,
+    CleanupSettings,
     Icon,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -39,6 +41,8 @@ import { SessionSettings } from './session-settings';
       <jk-format-settings class="mt-4" />
 
       <jk-remote-settings class="mt-4" />
+
+      <jk-cleanup-settings class="mt-4" />
 
       <section class="mt-8 rounded-xl border border-line bg-surface p-4">
         <div class="flex items-center gap-3">

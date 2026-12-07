@@ -1,12 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { Note, NoteKind } from '@jeko/shared';
-import { CHAT_ROOT_KEY, savedAgent } from '../chat/chat-storage';
+import { savedAgent, setChatRoot } from '../chat/chat-storage';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { Projects } from '../core/projects';
 import { Runs } from '../core/runs';
-import { storage } from '../core/storage';
 import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
 import { Menu, MENU_ITEM } from '../ui/menu';
@@ -318,7 +317,7 @@ export class NotesPage {
     this.error.set(false);
     this.runs.start(Object.keys(agent).length ? { ...body, agent } : body).subscribe({
       next: (run) => {
-        storage.set(CHAT_ROOT_KEY, run.id);
+        setChatRoot(run.id);
         this.notes
           .remove(n)
           .catch(() => undefined)
