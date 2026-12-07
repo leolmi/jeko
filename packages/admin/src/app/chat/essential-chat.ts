@@ -29,6 +29,7 @@ import { storage } from '../core/storage';
 import { AgentChoiceSelect } from '../ui/agent-choice';
 import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
+import { CHAT_AGENT_KEY, CHAT_ROOT_KEY, savedAgent } from './chat-storage';
 import { chatChain, essentialItems, pendingPrompt } from './essential-items';
 import { PromptCard } from './prompt-card';
 import { nextPhrase, workingPhrases } from './working-phrase';
@@ -36,18 +37,8 @@ import { nextPhrase, workingPhrases } from './working-phrase';
 /** Ogni quanto cambia la frase di attesa. */
 const PHRASE_MS = 6000;
 
-const ROOT_KEY = 'chat';
-const AGENT_KEY = 'chat.agent';
-
-/** Modello e ragionamento salvati per la chat; `{}` se assenti o illeggibili. */
-function savedAgent(): AgentChoice {
-  try {
-    const v: unknown = JSON.parse(storage.get(AGENT_KEY) ?? '{}');
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as AgentChoice) : {};
-  } catch {
-    return {};
-  }
-}
+const ROOT_KEY = CHAT_ROOT_KEY;
+const AGENT_KEY = CHAT_AGENT_KEY;
 
 /**
  * Chat essenziale: si parte chiedendo il progetto, claude lo capisce e passa il lavoro a un

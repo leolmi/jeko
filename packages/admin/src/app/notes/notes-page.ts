@@ -1,11 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { Note, NoteKind } from '@jeko/shared';
+import { CHAT_ROOT_KEY, savedAgent } from '../chat/chat-storage';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { Projects } from '../core/projects';
+import { Runs } from '../core/runs';
+import { storage } from '../core/storage';
 import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
+import { Menu, MENU_ITEM } from '../ui/menu';
 import { Segmented, type SegmentOption } from '../ui/segmented';
 
 interface Group {
@@ -21,7 +25,7 @@ interface Group {
  */
 @Component({
   selector: 'jk-notes-page',
-  imports: [RouterLink, Icon, Md, Segmented],
+  imports: [RouterLink, Icon, Md, Menu, Segmented],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full overflow-y-auto' },
   template: `
@@ -152,56 +156,63 @@ interface Group {
                       }
                     </p>
                   </div>
-                  <span class="ml-auto flex shrink-0 items-center gap-1">
+                  <jk-menu class="ml-auto shrink-0" [label]="i18n.t('notes.menu')">
+                    <jk-icon trigger name="more_vert" [size]="18" />
+                    <button type="button" role="menuitem" [class]="ITEM" (click)="toChat(n)">
+                      <jk-icon name="forum" [size]="16" class="text-faint" />
+                      {{ i18n.t('notes.toChat') }}
+                    </button>
                     @if (notes.isWorking(n)) {
                       <button
                         type="button"
-                        class="jk-btn-outline py-1 text-xs"
+                        role="menuitem"
+                        [class]="ITEM"
                         [title]="i18n.t('notes.restore.hint')"
                         (click)="notes.settle(n, false)"
                       >
-                        <jk-icon name="undo" [size]="14" />
+                        <jk-icon name="undo" [size]="16" class="text-faint" />
                         {{ i18n.t('notes.restore') }}
                       </button>
                       <button
                         type="button"
-                        class="jk-btn-ghost px-1.5 py-1"
-                        [title]="i18n.t('notes.done')"
-                        [attr.aria-label]="i18n.t('notes.done')"
+                        role="menuitem"
+                        [class]="ITEM"
                         (click)="notes.settle(n, true)"
                       >
-                        <jk-icon name="check" [size]="16" />
+                        <jk-icon name="check" [size]="16" class="text-faint" />
+                        {{ i18n.t('notes.done') }}
                       </button>
                     } @else {
                       <button
                         type="button"
-                        class="jk-btn-outline py-1 text-xs"
+                        role="menuitem"
+                        [class]="ITEM"
                         [title]="i18n.t(n.projectId ? 'notes.toTask.hint' : 'notes.toProject.hint')"
                         (click)="toTask(n)"
                       >
-                        <jk-icon name="arrow_forward" [size]="14" />
+                        <jk-icon name="arrow_forward" [size]="16" class="text-faint" />
                         {{ i18n.t(n.projectId ? 'notes.toTask' : 'notes.toProject') }}
                       </button>
                     }
-                    <button
-                      type="button"
-                      class="jk-btn-ghost px-1.5 py-1"
-                      [title]="i18n.t('notes.edit')"
-                      [attr.aria-label]="i18n.t('notes.edit')"
-                      (click)="edit(n)"
-                    >
-                      <jk-icon name="edit" [size]="16" />
+                    <button type="button" role="menuitem" [class]="ITEM" (click)="copy(n)">
+                      <jk-icon name="content_copy" [size]="16" class="text-faint" />
+                      {{ i18n.t('notes.copy') }}
+                    </button>
+                    <hr class="my-1 border-line" />
+                    <button type="button" role="menuitem" [class]="ITEM" (click)="edit(n)">
+                      <jk-icon name="edit" [size]="16" class="text-faint" />
+                      {{ i18n.t('notes.edit') }}
                     </button>
                     <button
                       type="button"
-                      class="jk-btn-danger py-1"
-                      [title]="i18n.t('notes.delete')"
-                      [attr.aria-label]="i18n.t('notes.delete')"
+                      role="menuitem"
+                      [class]="ITEM + ' text-red-600 dark:text-red-400'"
                       (click)="remove(n)"
                     >
                       <jk-icon name="delete" [size]="16" />
+                      {{ i18n.t('notes.delete') }}
                     </button>
-                  </span>
+                  </jk-menu>
                 }
               </li>
             }
@@ -220,6 +231,10 @@ export class NotesPage {
   protected readonly notes = inject(Notes);
   private readonly projects = inject(Projects);
   private readonly router = inject(Router);
+  private readonly runs = inject(Runs);
+  protected readonly ITEM = MENU_ITEM;
+  /** Chat in partenza da una nota. */
+  protected readonly chatting = signal(false);
 
   protected readonly body = signal('');
   protected readonly kind = signal<NoteKind>('idea');
@@ -287,6 +302,40 @@ export class NotesPage {
   protected toTask(n: Note): void {
     this.notes.toTask(n);
     void this.router.navigate([n.projectId ? '/' : '/nuovo']);
+  }
+
+  /**
+   * Apre una chat essenziale nuova con il testo della nota (sul suo progetto, se ce l'ha) ed
+   * elimina la nota, dopo conferma.
+   */
+  protected toChat(n: Note): void {
+    if (this.chatting() || !globalThis.confirm(this.i18n.t('notes.toChat.confirm'))) return;
+    const name = n.projectId ? this.projects.list().find((p) => p.id === n.projectId)?.name : null;
+    const request = name ? this.i18n.t('notes.toChat.request', { name, text: n.body }) : n.body;
+    const agent = savedAgent();
+    const body = { request, mode: 'checkpoint' as const, direct: true, chat: true };
+    this.chatting.set(true);
+    this.error.set(false);
+    this.runs.start(Object.keys(agent).length ? { ...body, agent } : body).subscribe({
+      next: (run) => {
+        storage.set(CHAT_ROOT_KEY, run.id);
+        this.notes
+          .remove(n)
+          .catch(() => undefined)
+          .finally(() => {
+            this.chatting.set(false);
+            void this.router.navigate(['/chat']);
+          });
+      },
+      error: () => {
+        this.chatting.set(false);
+        this.error.set(true);
+      },
+    });
+  }
+
+  protected copy(n: Note): void {
+    navigator.clipboard.writeText(n.body).catch(() => this.error.set(true));
   }
 
   protected remove(n: Note): void {
