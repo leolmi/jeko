@@ -15,6 +15,7 @@ import { OpenTargets } from '../core/open-targets';
 import { placeFlyout, type FlyoutPlace } from '../ui/flyout';
 import { Icon } from '../ui/icon';
 import { Menu, MENU_ITEM } from '../ui/menu';
+import { chatWide, toggleChatWide } from './chat-storage';
 
 /**
  * Menu "+" della chat essenziale: collega file del PC e, se la chat lavora a un progetto, apre
@@ -128,6 +129,20 @@ import { Menu, MENU_ITEM } from '../ui/menu';
             {{ i18n.t('chat.actions.copyPath') }}
           </button>
         }
+        <div class="mx-1 my-1 h-px bg-line"></div>
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          [class]="ITEM"
+          [attr.aria-checked]="wide()"
+          (click)="toggleWide()"
+        >
+          <jk-icon name="width" [size]="16" class="text-faint" />
+          <span class="flex-1">{{ i18n.t('chat.actions.wide') }}</span>
+          @if (wide()) {
+            <jk-icon name="check" [size]="16" class="text-accent" />
+          }
+        </button>
       }
     </jk-menu>
   `,
@@ -143,6 +158,8 @@ export class ChatActions {
   /** Collega file del PC (il dialogo lo apre chi ospita il menu). */
   readonly pick = output();
   protected readonly ITEM = MENU_ITEM;
+  protected readonly wide = chatWide;
+  protected readonly toggleWide = toggleChatWide;
   /** Sottomenu aperto: accanto al menu (dove), al suo posto ('inline') o chiuso. */
   protected readonly sub = signal<FlyoutPlace | 'inline' | null>(null);
   protected readonly flyoutLeft = computed(() => {

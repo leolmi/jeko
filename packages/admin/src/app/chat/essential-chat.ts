@@ -36,7 +36,7 @@ import { AttachmentChips } from '../workspace/attachment-chips';
 import { pastedPaths } from '../workspace/attachment-list';
 import { AttachmentPreview } from '../workspace/attachment-preview';
 import { ChatActions } from './chat-actions';
-import { CHAT_AGENT_KEY, chatRoot, savedAgent, setChatRoot } from './chat-storage';
+import { CHAT_AGENT_KEY, chatRoot, chatWide, savedAgent, setChatRoot } from './chat-storage';
 import { chatChain, essentialItems, pendingPrompt } from './essential-items';
 import { PromptCard } from './prompt-card';
 import { nextPhrase, workingPhrases } from './working-phrase';
@@ -81,7 +81,10 @@ const DRAFT_KEY = 'chat';
       </button>
     }
     <div #scroller class="min-h-0 flex-1 overflow-y-auto">
-      <ol class="mx-auto flex max-w-3xl flex-col gap-5 px-6 pt-16 pb-8 text-base leading-relaxed">
+      <ol
+        class="mx-auto flex flex-col gap-5 px-6 pt-16 pb-8 text-base leading-relaxed"
+        [class.max-w-3xl]="!wide()"
+      >
         <li>
           <p class="text-fg">{{ startText() }}</p>
         </li>
@@ -293,6 +296,8 @@ export class EssentialChat {
 
   /** Primo task della chat in corso; null = pagina vuota. */
   private readonly root = chatRoot;
+  /** Messaggi a tutta larghezza (opzione del menu "+"). */
+  protected readonly wide = chatWide;
   /** Dettagli dei task della chat, per id. */
   private readonly details = signal<Record<string, RunDetail>>({});
   protected readonly draft = signal('');

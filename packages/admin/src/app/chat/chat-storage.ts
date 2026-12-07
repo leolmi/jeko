@@ -14,6 +14,18 @@ export function setChatRoot(id: string | null): void {
   root.set(id);
   storage.set(CHAT_ROOT_KEY, id ?? '');
 }
+/** Chat a tutta larghezza (solo i messaggi; il riquadro del prompt resta al centro). */
+export const CHAT_WIDE_KEY = 'chat.wide';
+
+const wide = signal(storage.get(CHAT_WIDE_KEY) === '1');
+export const chatWide = wide.asReadonly();
+
+/** Allarga o restringe la chat e lo ricorda. */
+export function toggleChatWide(): void {
+  wide.update((v) => !v);
+  storage.set(CHAT_WIDE_KEY, wide() ? '1' : '');
+}
+
 /** Modello e ragionamento scelti per la chat essenziale. */
 export const CHAT_AGENT_KEY = 'chat.agent';
 
