@@ -1,5 +1,6 @@
 import {
   DIRECT_FOLLOW_UP,
+  type Attachment,
   FINAL_STATUSES,
   type PromptRecord,
   type RunDetail,
@@ -9,7 +10,7 @@ import { buildTimeline } from './timeline';
 
 /** Cosa si vede della chat essenziale: messaggi, risposte, domande e cambi di progetto. */
 export type EssentialItem =
-  | { kind: 'user'; key: string; text: string }
+  | { kind: 'user'; key: string; runId: string; text: string; attachments?: Attachment[] }
   | { kind: 'agent'; key: string; text: string }
   /** Da qui il lavoro continua nel progetto (task a cui la chat l'ha passato). */
   | { kind: 'switch'; key: string; runId: string; project: string }
@@ -54,7 +55,14 @@ export function essentialItems(run: RunDetail, project: string): EssentialItem[]
       case 'request':
         if (item.key === 'request' && run.parent)
           out.push({ kind: 'switch', key: k(item.key), runId: run.id, project });
-        else out.push({ kind: 'user', key: k(item.key), text: item.text });
+        else
+          out.push({
+            kind: 'user',
+            key: k(item.key),
+            runId: run.id,
+            text: item.text,
+            ...(item.attachments?.length && { attachments: item.attachments }),
+          });
         break;
       case 'step':
         if (item.output && (item.state === 'ok' || item.state === 'failed'))

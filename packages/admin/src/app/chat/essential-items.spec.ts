@@ -89,6 +89,12 @@ describe('essentialItems', () => {
     expect(items.map((i) => i.kind)).toEqual(['user', 'agent']);
   });
 
+  it('il messaggio porta gli allegati e il task a cui appartengono', () => {
+    const file = { id: ID(7), kind: 'copy' as const, name: 'foto.png', path: 'C:/x/foto.png' };
+    const [first] = essentialItems(detail({ attachments: [file] }), 'jeko');
+    expect(first).toMatchObject({ kind: 'user', runId: ID(1), attachments: [file] });
+  });
+
   it('la richiesta di un task nato da un passaggio diventa il cambio di progetto', () => {
     const items = essentialItems(detail({ parent: ID(5) }), 'jeko');
     expect(items[0]).toEqual({

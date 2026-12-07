@@ -15,12 +15,15 @@ import {
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
+  ATTACHMENT_MAX_BYTES,
   DIRECT_FOLLOW_UP,
   FINAL_STATUSES,
   type AgentChoice,
   type Answer,
+  type Attachment,
   type RunDetail,
 } from '@jeko/shared';
+import { Attachments } from '../core/attachments';
 import { I18n } from '../core/i18n';
 import { Projects } from '../core/projects';
 import { Realtime } from '../core/realtime';
@@ -29,6 +32,9 @@ import { storage } from '../core/storage';
 import { AgentChoiceSelect } from '../ui/agent-choice';
 import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
+import { AttachmentChips } from '../workspace/attachment-chips';
+import { pastedPaths } from '../workspace/attachment-list';
+import { AttachmentPreview } from '../workspace/attachment-preview';
 import { CHAT_AGENT_KEY, CHAT_ROOT_KEY, savedAgent } from './chat-storage';
 import { chatChain, essentialItems, pendingPrompt } from './essential-items';
 import { PromptCard } from './prompt-card';
@@ -39,6 +45,8 @@ const PHRASE_MS = 6000;
 
 const ROOT_KEY = CHAT_ROOT_KEY;
 const AGENT_KEY = CHAT_AGENT_KEY;
+/** Allegati non ancora inviati della chat essenziale (come quelli di un progetto). */
+const DRAFT_KEY = 'chat';
 
 /**
  * Chat essenziale: si parte chiedendo il progetto, claude lo capisce e passa il lavoro a un
@@ -46,7 +54,16 @@ const AGENT_KEY = CHAT_AGENT_KEY;
  */
 @Component({
   selector: 'jk-essential-chat',
-  imports: [FormsModule, RouterLink, AgentChoiceSelect, Icon, Md, PromptCard],
+  imports: [
+    FormsModule,
+    RouterLink,
+    AgentChoiceSelect,
+    AttachmentChips,
+    AttachmentPreview,
+    Icon,
+    Md,
+    PromptCard,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'relative flex h-full flex-col' },
   template: `
@@ -78,6 +95,14 @@ const AGENT_KEY = CHAT_AGENT_KEY;
                     {{ item.text }}
                   </p>
                 </div>
+                @if (item.attachments; as files) {
+                  <jk-attachment-chips
+                    class="mt-1.5 justify-end"
+                    [items]="files"
+                    [url]="runUrl(item.runId)"
+                    (opened)="open($event, runUrl(item.runId))"
+                  />
+                }
               }
               @case ('agent') {
                 <jk-md class="text-base" [text]="item.text" />
@@ -116,6 +141,14 @@ const AGENT_KEY = CHAT_AGENT_KEY;
             >
               {{ q.text }}
             </p>
+            @if (q.attachments; as files) {
+              <jk-attachment-chips
+                class="justify-end"
+                [items]="files"
+                [url]="runUrl(q.runId)"
+                (opened)="open($event, runUrl(q.runId))"
+              />
+            }
             <div class="flex items-center gap-2 text-xs text-muted">
               <jk-icon name="hourglass" [size]="14" class="text-faint" />
               <span>{{ i18n.t('thread.queued') }}</span>
@@ -140,7 +173,7 @@ const AGENT_KEY = CHAT_AGENT_KEY;
       </ol>
     </div>
     <div class="mx-auto w-full max-w-3xl px-6 pb-6">
-      @if (error(); as e) {
+      @if (error() || attachError(); as e) {
         <p class="mb-2 text-sm text-red-600 dark:text-red-400">{{ e }}</p>
       }
       <div class="mb-2 flex min-h-10 items-center gap-3 px-1 text-sm text-muted">
@@ -155,9 +188,19 @@ const AGENT_KEY = CHAT_AGENT_KEY;
             >
           </p>
         }
+        <!-- Collega file del PC: il dialogo si apre col runner, i file restano dove sono. -->
+        <button
+          type="button"
+          class="jk-btn-ghost ml-auto px-1.5 py-1"
+          [title]="i18n.t('attach.pick')"
+          [attr.aria-label]="i18n.t('attach.pick')"
+          [disabled]="!rt.runner().connected"
+          (click)="pickFiles()"
+        >
+          <jk-icon name="attach_file" [size]="18" />
+        </button>
         <!-- Modello e ragionamento: si scelgono per la chat nuova; dopo, sono quelli del task. -->
         <jk-agent-choice
-          class="ml-auto"
           [up]="true"
           [defaultModel]="defaultModel()"
           [value]="chatAgent() ?? agent()"
@@ -178,18 +221,55 @@ const AGENT_KEY = CHAT_AGENT_KEY;
           </button>
         }
       </div>
-      <textarea
-        #box
-        rows="1"
-        class="block max-h-[40vh] w-full resize-none overflow-y-auto rounded-2xl border border-line bg-surface px-4 py-3 text-base leading-relaxed text-fg shadow-sm outline-none focus:border-faint disabled:opacity-60"
-        [attr.aria-label]="i18n.t('chat.input')"
-        [placeholder]="placeholder()"
-        [ngModel]="draft()"
-        (ngModelChange)="draft.set($event)"
-        (input)="fit()"
-        (keydown.enter)="onEnter($event)"
-      ></textarea>
+      <!-- Riquadro: allegati sopra il testo; i file si possono trascinare o incollare. -->
+      <div
+        class="relative rounded-2xl border border-line bg-surface shadow-sm focus-within:border-faint"
+        (dragover)="onDragOver($event)"
+        (dragleave)="onDragLeave($event)"
+        (drop)="onDrop($event)"
+      >
+        @if (dragging()) {
+          <div
+            class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-bg/90 text-sm text-muted"
+          >
+            <jk-icon name="attach_file" [size]="18" class="mr-1.5" />
+            {{ i18n.t('attach.drop') }}
+          </div>
+        }
+        @if (files().length || uploading()) {
+          <jk-attachment-chips
+            class="px-3 pt-2.5"
+            [items]="files()"
+            [url]="draftUrl"
+            [removable]="true"
+            (opened)="open($event, draftUrl)"
+            (removed)="attachments.remove(DRAFT, $event)"
+          >
+            @if (uploading()) {
+              <span class="flex h-10 items-center gap-1.5 px-2 text-xs text-faint">
+                <jk-icon name="hourglass" [size]="14" class="animate-pulse" />
+                {{ i18n.t('attach.uploading') }}
+              </span>
+            }
+          </jk-attachment-chips>
+        }
+        <textarea
+          #box
+          rows="1"
+          class="block max-h-[40vh] w-full resize-none overflow-y-auto rounded-2xl bg-transparent px-4 py-3 text-base leading-relaxed text-fg outline-none disabled:opacity-60"
+          [attr.aria-label]="i18n.t('chat.input')"
+          [placeholder]="placeholder()"
+          [ngModel]="draft()"
+          (ngModelChange)="draft.set($event)"
+          (input)="fit()"
+          (keydown.enter)="onEnter($event)"
+          (paste)="onPaste($event)"
+        ></textarea>
+      </div>
     </div>
+    @if (preview(); as p) {
+      <jk-attachment-preview [item]="p.item" [src]="p.url(p.item)" (closed)="preview.set(null)" />
+    }
   `,
 })
 export class EssentialChat {
@@ -197,6 +277,22 @@ export class EssentialChat {
   private readonly http = inject(HttpClient);
   private readonly runs = inject(Runs);
   private readonly projects = inject(Projects);
+  protected readonly attachments = inject(Attachments);
+  protected readonly rt = inject(Realtime);
+  protected readonly DRAFT = DRAFT_KEY;
+  protected readonly draftUrl = (a: Attachment) => this.attachments.url(a);
+  /** Indirizzo degli allegati già passati a un task della chat. */
+  protected readonly runUrl = (runId: string) => (a: Attachment) =>
+    `/api/runs/${runId}/attachments/${a.id}`;
+  /** Allegati da inviare col prossimo messaggio, in caricamento, ingrandito, trascinamento. */
+  protected readonly files = computed(() => this.attachments.of(DRAFT_KEY));
+  protected readonly uploading = computed(() => (this.attachments.uploading()[DRAFT_KEY] ?? 0) > 0);
+  protected readonly preview = signal<{
+    item: Attachment;
+    url: (a: Attachment) => string;
+  } | null>(null);
+  protected readonly dragging = signal(false);
+  protected readonly attachError = signal('');
 
   /** Primo task della chat in corso; null = pagina vuota. */
   private readonly root = signal<string | null>(storage.get(ROOT_KEY) || null);
@@ -256,7 +352,10 @@ export class EssentialChat {
     return list[Math.max(0, this.phrase()) % list.length];
   });
   /** Messaggio in coda nell'ultimo task: parte quando claude finisce il turno. */
-  protected readonly queued = computed(() => this.chain().at(-1)?.queued ?? null);
+  protected readonly queued = computed(() => {
+    const run = this.chain().at(-1);
+    return run?.queued ? { ...run.queued, runId: run.id } : null;
+  });
   protected readonly unqueuing = signal(false);
   /** Modello e ragionamento per la prossima chat nuova (ricordati in locale). */
   protected readonly agent = signal<AgentChoice>(savedAgent());
@@ -295,7 +394,7 @@ export class EssentialChat {
       for (const id of ids) if (!known[id]) this.load(id);
     });
 
-    const rt = inject(Realtime);
+    const rt = this.rt;
     const off = rt.on((msg) => {
       if (!('runId' in msg)) return;
       const r = this.details()[msg.runId];
@@ -378,8 +477,11 @@ export class EssentialChat {
     if (!text || !target || this.sending()) return;
     const h = this.head();
     const p = this.pending();
+    const files = this.files();
     const done = () => {
       this.sending.set(false);
+      // Gli allegati sono passati al task: il riquadro riparte vuoto.
+      this.attachments.clear(DRAFT_KEY);
       queueMicrotask(() => this.box()?.nativeElement.focus());
     };
     const fail = (e: unknown) => {
@@ -396,17 +498,23 @@ export class EssentialChat {
     const box = this.box()?.nativeElement;
     if (box) box.style.height = '';
     if (target === 'continue' && h && p) {
-      this.runs.continue(h.id, p.id, text).subscribe({ next: done, error: fail });
+      this.runs.continue(h.id, p.id, text, files).subscribe({ next: done, error: fail });
       return;
     }
     // Claude è al lavoro: il messaggio aspetta in coda la fine del turno.
     if (target === 'queue' && h) {
-      this.runs.enqueue(h.id, text).subscribe({ next: done, error: fail });
+      this.runs.enqueue(h.id, text, files).subscribe({ next: done, error: fail });
       return;
     }
     // Pagina vuota o chat chiusa: ne parte una nuova.
     const agent = this.agent();
-    const body = { request: text, mode: 'checkpoint' as const, direct: true, chat: true };
+    const body = {
+      request: text,
+      mode: 'checkpoint' as const,
+      direct: true,
+      chat: true,
+      ...(files.length && { attachments: files }),
+    };
     this.runs.start(Object.keys(agent).length ? { ...body, agent } : body).subscribe({
       next: (run) => {
         this.details.set({});
@@ -415,6 +523,92 @@ export class EssentialChat {
       },
       error: fail,
     });
+  }
+
+  protected open(item: Attachment, url: (a: Attachment) => string): void {
+    this.preview.set({ item, url });
+  }
+
+  /** Incollando dei file (anche un'immagine dagli appunti) diventano allegati; il testo no. */
+  protected onPaste(e: ClipboardEvent): void {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (files.length) {
+      e.preventDefault();
+      void this.attach(files);
+      return;
+    }
+    // Solo percorsi (es. "Copia come percorso"): diventano collegamenti se esistono.
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    const paths = pastedPaths(text);
+    if (!paths) return;
+    e.preventDefault();
+    const area = e.target as HTMLTextAreaElement;
+    const at = { start: area.selectionStart, end: area.selectionEnd };
+    void this.linkPasted(paths, text, area, at);
+  }
+
+  /** Se qualche percorso non esiste, il testo incollato torna testo, dov'era il cursore. */
+  private async linkPasted(
+    paths: string[],
+    text: string,
+    area: HTMLTextAreaElement,
+    at: { start: number; end: number },
+  ): Promise<void> {
+    let linked = false;
+    try {
+      linked = await this.attachments.link(DRAFT_KEY, paths);
+    } catch {
+      /* il testo resta testo */
+    }
+    if (linked) return;
+    area.setRangeText(text, at.start, at.end, 'end');
+    this.draft.set(area.value);
+    this.fit();
+  }
+
+  /** Il dialogo dei file parte dalla cartella del progetto della chat, se c'è. */
+  protected async pickFiles(): Promise<void> {
+    this.attachError.set('');
+    try {
+      await this.attachments.pick(DRAFT_KEY, this.project()?.path || undefined);
+    } catch {
+      this.attachError.set(this.i18n.t('attach.pick.error'));
+    }
+  }
+
+  protected onDragOver(e: DragEvent): void {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    this.dragging.set(true);
+  }
+
+  protected onDragLeave(e: DragEvent): void {
+    // Passando sopra un elemento interno non si esce dal riquadro.
+    const to = e.relatedTarget as Node | null;
+    if (!to || !(e.currentTarget as Node).contains(to)) this.dragging.set(false);
+  }
+
+  protected onDrop(e: DragEvent): void {
+    this.dragging.set(false);
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length) return;
+    e.preventDefault();
+    void this.attach(files);
+  }
+
+  private async attach(files: File[]): Promise<void> {
+    this.attachError.set('');
+    const first = (await this.attachments.upload(DRAFT_KEY, files))[0];
+    if (first)
+      this.attachError.set(
+        first.tooBig
+          ? this.i18n.t('attach.tooBig', {
+              mb: ATTACHMENT_MAX_BYTES / 1024 / 1024,
+              name: first.name,
+            })
+          : this.i18n.t('attach.error', { name: first.name }),
+      );
   }
 
   /** Toglie il messaggio in coda; se il riquadro è vuoto, il testo torna lì da correggere. */
