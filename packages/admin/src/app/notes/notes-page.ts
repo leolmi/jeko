@@ -11,6 +11,8 @@ import { Icon } from '../ui/icon';
 import { Md } from '../ui/md';
 import { Menu, MENU_ITEM } from '../ui/menu';
 import { Segmented, type SegmentOption } from '../ui/segmented';
+import { storage } from '../core/storage';
+import { canMerge, mergedBody, parseCollapsed, toggleId } from './note-merge';
 import { noteChatPlan } from './note-to-chat';
 
 interface Group {
@@ -73,14 +75,37 @@ interface Group {
       </div>
 
       @for (g of groups(); track g.id) {
+        @let closed = collapsed().includes(g.id);
         <section class="mt-7">
-          <h3 class="mb-2 px-1 text-xs font-medium tracking-wide text-faint uppercase">
-            {{ g.name }}
+          <!-- Il gruppo si comprime: resta il nome con il numero delle note. -->
+          <h3 class="mb-2">
+            <button
+              type="button"
+              class="flex items-center gap-1 rounded px-1 text-xs font-medium tracking-wide text-faint uppercase hover:text-fg"
+              [attr.aria-expanded]="!closed"
+              (click)="toggleGroup(g.id)"
+            >
+              <jk-icon [name]="closed ? 'chevron_right' : 'expand_more'" [size]="16" />
+              {{ g.name }}
+              <span class="font-normal tabular-nums">({{ g.notes.length }})</span>
+            </button>
           </h3>
-          <ul class="flex flex-col gap-2">
+          <ul class="flex flex-col gap-2" [hidden]="closed">
             @for (n of g.notes; track n.id) {
+              <!-- Una nota da fare trascinata su un'altra le aggiunge il suo testo. -->
               <li
                 class="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl border border-line bg-surface px-4 py-3"
+                [attr.draggable]="!n.status && editing() !== n.id"
+                [class.cursor-grab]="!n.status && editing() !== n.id"
+                [class.opacity-50]="dragging()?.id === n.id"
+                [class.ring-2]="dropOn() === n.id"
+                [class.ring-accent]="dropOn() === n.id"
+                [title]="n.status ? '' : i18n.t('notes.merge.drag')"
+                (dragstart)="dragStart($event, n)"
+                (dragover)="dragOver($event, n)"
+                (dragleave)="dragLeave($event, n)"
+                (drop)="drop($event, n)"
+                (dragend)="dragEnd()"
               >
                 <span
                   class="mt-0.5 shrink-0"
@@ -247,6 +272,11 @@ export class NotesPage {
   protected readonly editBody = signal('');
   protected readonly editKind = signal<NoteKind>('idea');
   protected readonly editProject = signal('');
+  /** Gruppi compressi (id del progetto, '' = senza progetto), ricordati su questo PC. */
+  protected readonly collapsed = signal(parseCollapsed(storage.get('notes.collapsed')));
+  /** Nota trascinata e nota su cui cadrebbe. */
+  protected readonly dragging = signal<Note | null>(null);
+  protected readonly dropOn = signal<string | null>(null);
 
   protected readonly kinds = computed((): SegmentOption<NoteKind>[] => [
     { value: 'idea', label: this.i18n.t('notes.idea'), icon: 'lightbulb' },
@@ -354,6 +384,56 @@ export class NotesPage {
       },
       error: failed,
     });
+  }
+
+  protected toggleGroup(id: string): void {
+    const next = toggleId(this.collapsed(), id);
+    this.collapsed.set(next);
+    storage.set('notes.collapsed', JSON.stringify(next));
+  }
+
+  protected dragStart(e: DragEvent, n: Note): void {
+    if (n.status || this.editing() === n.id) return e.preventDefault();
+    this.dragging.set(n);
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', n.body);
+    }
+  }
+
+  protected dragOver(e: DragEvent, n: Note): void {
+    const from = this.dragging();
+    if (!from || !canMerge(from, n)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    this.dropOn.set(n.id);
+  }
+
+  /** Esce davvero dalla nota, non solo verso un suo elemento interno. */
+  protected dragLeave(e: DragEvent, n: Note): void {
+    const to = e.relatedTarget as Node | null;
+    if (this.dropOn() === n.id && !(to && (e.currentTarget as Node).contains(to)))
+      this.dropOn.set(null);
+  }
+
+  /** Il testo della nota trascinata va in fondo a quella d'arrivo; la trascinata si elimina. */
+  protected drop(e: DragEvent, to: Note): void {
+    e.preventDefault();
+    const from = this.dragging();
+    this.dragEnd();
+    if (!from || !canMerge(from, to)) return;
+    const body = mergedBody(from, to);
+    if (!body) return globalThis.alert(this.i18n.t('notes.merge.tooLong'));
+    this.error.set(false);
+    this.notes
+      .update(to, { body })
+      .then(() => this.notes.remove(from))
+      .catch(() => this.error.set(true));
+  }
+
+  protected dragEnd(): void {
+    this.dragging.set(null);
+    this.dropOn.set(null);
   }
 
   protected copy(n: Note): void {
