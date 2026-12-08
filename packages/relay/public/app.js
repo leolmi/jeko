@@ -22,6 +22,7 @@ const ICONS = {
   arrow: 'M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
   delete: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+  tune: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
   close:
     'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
 };
@@ -198,6 +199,17 @@ const state = {
   workflows: [],
   runs: [],
   at: null,
+  /** Limiti d'uso dell'abbonamento, ultimo modello usato e dettaglio aperto (tutte le finestre). */
+  limits: null,
+  model: null,
+  limitsOpen: false,
+  /** Versione e aggiornamenti dell'app (`GET /api/app`); null finché non si sa. */
+  app: null,
+  /**
+   * Popup degli aggiornamenti: controllo o installazione in corso (`busy`), esito dell'ultimo
+   * controllo, errore, e versione da cui si è installato (Jeko si riavvia).
+   */
+  upd: { busy: '', info: null, error: '', from: null },
   view: { name: 'home' },
   detail: null,
   /**
@@ -263,6 +275,8 @@ async function connect() {
     state.relay = false;
     state.host = false;
     state.socket = null;
+    // Ricollegandosi si rilegge la versione (dopo un aggiornamento è cambiata).
+    state.app = null;
     for (const [, p] of pending) p.reject(new Error(t('err.lost')));
     pending.clear();
     if (e.code === 4403) {
@@ -315,6 +329,7 @@ async function onFrame(data) {
   }
   if (msg.relay === 'host') {
     state.host = msg.online;
+    if (!msg.online) state.app = null;
     if (msg.online) void send({ t: 'hello', name: deviceName() }).catch(() => {});
     return render();
   }
@@ -330,7 +345,10 @@ async function onFrame(data) {
       state.workflows = body.workflows ?? [];
       state.runs = body.runs;
       state.at = body.at;
+      state.limits = body.limits ?? null;
+      state.model = body.model ?? null;
       if (state.notes === null && state.host) void loadNotes();
+      if (state.app === null) void loadApp();
     }
     return render();
   }
@@ -379,6 +397,9 @@ function onEvent(msg) {
     case 'runs.removed':
       state.runs = state.runs.filter((r) => !msg.ids.includes(r.id));
       break;
+    case 'limits':
+      state.limits = msg.limits;
+      return renderLimits();
     default:
       return;
   }
@@ -392,6 +413,16 @@ async function loadNotes() {
   } catch {
     /* si riprova aprendo le note */
   }
+}
+
+async function loadApp() {
+  try {
+    state.app = await api('GET', '/api/app');
+  } catch {
+    return; /* si riprova al prossimo stato */
+  }
+  renderVersion();
+  renderUpdate();
 }
 
 async function refreshRuns() {
@@ -576,6 +607,14 @@ const followUpOf = (task) =>
       null)
     : null;
 
+/** Task diretto al lavoro: il messaggio aspetta in coda la fine del turno. */
+const workingOf = (task) =>
+  !!task &&
+  ACTIVE.includes(task.status) &&
+  task.workflow === DIRECT_WORKFLOW &&
+  !task.next &&
+  !followUpOf(task);
+
 /** Workflow predefinito del progetto: il suo, o il primo di sviluppo ('' = non si sa). */
 const presetOf = (project) => project.workflow ?? state.workflows?.[0] ?? '';
 
@@ -586,6 +625,9 @@ const presetOf = (project) => project.workflow ?? state.workflows?.[0] ?? '';
  */
 function composer(project, task = null) {
   const follow = followUpOf(task);
+  const working = workingOf(task);
+  // Dentro un task diretto aperto (seguito o coda): modalità e modello sono i suoi.
+  const inTask = !!follow || working;
   const closed = !!task && !ACTIVE.includes(task.status);
   const fork = closed && task.workflow === DIRECT_WORKFLOW && !!task.session;
   const busy = runsOf(project).some((r) => ACTIVE.includes(r.status));
@@ -599,18 +641,20 @@ function composer(project, task = null) {
   // Workflow del task: quello scelto, se no il predefinito del progetto (anche il diretto).
   const preset = presetOf(project);
   const chosenWf = state.composer.workflow ?? preset;
-  const direct = !!follow || fork || chosenWf === DIRECT_WORKFLOW;
-  const mode = follow ? task.mode : state.composer.mode;
+  const direct = inTask || fork || chosenWf === DIRECT_WORKFLOW;
+  const mode = inTask ? task.mode : state.composer.mode;
   const tone = direct ? 'direct' : 'plan';
   const name = esc(project.name);
   const placeholder = t(
     follow
       ? 'composer.continue.placeholder'
-      : fork
-        ? 'composer.fork.placeholder'
-        : closed
-          ? 'composer.closed.placeholder'
-          : 'composer.placeholder',
+      : working
+        ? 'composer.queue.placeholder'
+        : fork
+          ? 'composer.fork.placeholder'
+          : closed
+            ? 'composer.closed.placeholder'
+            : 'composer.placeholder',
     { name },
   );
   const send = t(
@@ -618,10 +662,10 @@ function composer(project, task = null) {
   );
   const fromTask = esc(t('composer.fromTask'));
   // Continuando valgono modello e impegno del task; altrimenti la scelta, poi il progetto.
-  const chosen = follow ? {} : state.composer.agent;
-  const inherited = follow ? {} : (project.agent ?? {});
-  const model = follow ? task.model : (chosen.model ?? inherited.model);
-  const effort = follow ? task.effort : (chosen.effort ?? inherited.effort);
+  const chosen = inTask ? {} : state.composer.agent;
+  const inherited = inTask ? {} : (project.agent ?? {});
+  const model = inTask ? task.model : (chosen.model ?? inherited.model);
+  const effort = inTask ? task.effort : (chosen.effort ?? inherited.effort);
   const models = modelChoices(project.defaultModel, chosen.model, inherited.model);
   const labelOf = (m) => models.find((x) => x.id === m)?.label ?? modelLabel(m);
   const shownModel = model
@@ -636,29 +680,61 @@ function composer(project, task = null) {
   const wfOption = (w) =>
     `<button type="button" role="radio" aria-checked="${w === chosenWf}" data-wf="${esc(w)}">${esc(wfLabel(w))}${w === preset ? ` <small>${esc(t('composer.workflow.default'))}</small>` : ''}</button>`;
   const wfNames = state.workflows ?? [];
-  const lockWf = !!follow || fork;
-  const picker =
-    state.composer.picking === 'workflow' && !lockWf
-      ? `<div class="agent-panel">
-          <div class="muted">${t('composer.workflow')}</div>
-          <div class="chips" role="radiogroup" aria-label="${t('composer.workflow')}">
-            ${[...wfNames, ...(wfNames.includes(chosenWf) || chosenWf === DIRECT_WORKFLOW || !chosenWf ? [] : [chosenWf]), DIRECT_WORKFLOW].map(wfOption).join('')}
-          </div>
-        </div>`
-      : state.composer.picking === 'agent' && !follow
-        ? `<div class="agent-panel">
-          <div class="muted">${t('agent.model')}</div>
-          <div class="chips" role="radiogroup" aria-label="${t('agent.model')}">
-            ${option('model', '', t('agent.default'), inherited.model ? fromProject(labelOf(inherited.model)) : project.defaultModel ? modelLabel(project.defaultModel) : '')}
-            ${models.map((m) => option('model', m.id, m.label)).join('')}
-          </div>
-          <div class="muted">${t('agent.effortLabel')}</div>
-          <div class="chips" role="radiogroup" aria-label="${t('agent.effortLabel')}">
-            ${option('effort', '', t('agent.default'), inherited.effort ? fromProject(effortLabel(inherited.effort)) : '')}
-            ${EFFORTS.map((e) => option('effort', e, effortLabel(e))).join('')}
-          </div>
-        </div>`
-        : '';
+  const lockWf = inTask || fork;
+  // Continuando un task diretto vale tutto quello del task: il menu non ha niente da scegliere.
+  const menuOpen = state.composer.picking === 'menu' && !inTask;
+  const section = (label, chips) =>
+    `<div class="muted">${label}</div>
+     <div class="chips" role="radiogroup" aria-label="${label}">${chips}</div>`;
+  const menu = menuOpen
+    ? `<div class="menu-pop" role="dialog" aria-label="${t('composer.options')}">
+        ${section(
+          t('composer.control'),
+          MODES.map(
+            (k) =>
+              `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}">${modeLabel(k)}</button>`,
+          ).join(''),
+        )}
+        ${
+          lockWf
+            ? ''
+            : section(
+                t('composer.workflow'),
+                [
+                  ...wfNames,
+                  ...(wfNames.includes(chosenWf) || chosenWf === DIRECT_WORKFLOW || !chosenWf
+                    ? []
+                    : [chosenWf]),
+                  DIRECT_WORKFLOW,
+                ]
+                  .map(wfOption)
+                  .join(''),
+              )
+        }
+        ${section(
+          t('agent.model'),
+          option(
+            'model',
+            '',
+            t('agent.default'),
+            inherited.model
+              ? fromProject(labelOf(inherited.model))
+              : project.defaultModel
+                ? modelLabel(project.defaultModel)
+                : '',
+          ) + models.map((m) => option('model', m.id, m.label)).join(''),
+        )}
+        ${section(
+          t('agent.effortLabel'),
+          option(
+            'effort',
+            '',
+            t('agent.default'),
+            inherited.effort ? fromProject(effortLabel(inherited.effort)) : '',
+          ) + EFFORTS.map((e) => option('effort', e, effortLabel(e))).join(''),
+        )}
+      </div>`
+    : '';
   const note = !task && state.composer.note?.projectId === project.id ? state.composer.note : null;
   return `
     <div class="composer ${tone}">
@@ -666,25 +742,17 @@ function composer(project, task = null) {
         ${note ? `<button type="button" class="from-note" data-act="unnote" title="${esc(t('notes.unlink'))}">${icon('idea')} ${t('notes.fromNote')} ${icon('close')}</button>` : ''}
         <span class="mode-badge">${icon(tone)} ${t(direct ? 'composer.direct' : 'composer.plan')}</span>
       </div>
-      ${picker}
+      ${menu}
       <textarea id="req" data-keep rows="2" aria-label="${t('composer.request')}" placeholder="${esc(placeholder)}">${note ? esc(note.body) : ''}</textarea>
       ${state.error ? `<p class="error">${esc(state.error)}</p>` : ''}
       <div class="composer-bar">
-        <div class="seg" role="radiogroup" aria-label="${t('composer.control')}"${follow ? ` aria-disabled="true" title="${fromTask}"` : ''}>
-          ${MODES.map(
-            (k) =>
-              `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}"${follow ? ' disabled' : ''}>${modeLabel(k)}</button>`,
-          ).join('')}
-        </div>
-        <button type="button" class="agent wf" data-act="workflow" aria-label="${t('composer.workflow')}" aria-expanded="${state.composer.picking === 'workflow' && !lockWf}"
-          ${lockWf ? `disabled title="${fromTask}"` : `title="${esc(t(direct ? 'composer.direct.hint' : 'composer.plan.hint'))}"`}>
-          ${icon(tone)}<b>${esc(wfLabel(lockWf ? DIRECT_WORKFLOW : chosenWf))}</b>
-        </button>
-        <button type="button" class="agent" data-act="agent" aria-label="${t('agent.title')}" aria-expanded="${state.composer.picking === 'agent' && !follow}"
-          ${follow ? `disabled title="${fromTask}"` : `title="${t('agent.title')}"`}>
-          <b>${esc(shownModel)}</b>${effort ? ` <span>${esc(effortLabel(effort))}</span>` : ''}
-        </button>
-        <button type="button" class="btn send" data-act="start">${icon('send')} ${send}</button>
+        <span class="model-label" title="${esc(t('agent.title'))}">
+          <b>${esc(shownModel)}</b>${effort ? ` · ${esc(effortLabel(effort))}` : ''}
+          <span>· ${esc(modeLabel(mode))}${lockWf ? '' : ` · ${esc(wfLabel(chosenWf))}`}</span>
+        </span>
+        <button type="button" class="icon-btn" data-act="menu" aria-label="${t('composer.options')}" aria-expanded="${menuOpen}"
+          ${inTask ? `disabled title="${fromTask}"` : `title="${t('composer.options')}"`}>${icon('tune')}</button>
+        <button type="button" class="icon-btn send" data-act="start" aria-label="${esc(send)}" title="${esc(send)}">${icon('send')}</button>
       </div>
     </div>`;
 }
@@ -822,6 +890,185 @@ function viewTask() {
     }`;
 }
 
+// ---------- limiti d'uso (come la barra in alto della web-app) ----------
+
+/** Quota usata adesso: dopo l'azzeramento è 0 anche se il dato è vecchio. */
+const usedNow = (w, now) =>
+  w.resetsAt && Date.parse(w.resetsAt) <= now ? 0 : Math.min(1, w.utilization);
+/** Famiglia di modelli a cui è riservata la finestra (es. `seven_day_opus` → opus), o null. */
+const windowModel = (id) => {
+  const last = id.split('_').at(-1) ?? '';
+  return MODEL_ALIASES.includes(last) ? last : null;
+};
+const windowLabel = (id) => {
+  const known = t(`limits.window.${id}`);
+  if (known !== `limits.window.${id}`) return known;
+  const model = windowModel(id);
+  return model ? t('limits.window.model', { model: cap(model) }) : id;
+};
+const limitColor = (used) =>
+  `hsl(${Math.round(120 * (1 - Math.min(1, Math.max(0, used))))} 75% 45%)`;
+
+/** Tempo che manca, compatto: `45 min`, `2 h 14 min`, `3 g 4 h`. */
+function remaining(ms) {
+  const mins = Math.max(0, Math.ceil(ms / 60_000));
+  const [d, h, m] = [Math.floor(mins / 1440), Math.floor((mins % 1440) / 60), mins % 60];
+  const u = (k) => t(`limits.unit.${k}`);
+  if (d) return h ? `${d} ${u('d')} ${h} ${u('h')}` : `${d} ${u('d')}`;
+  if (h) return m ? `${h} ${u('h')} ${m} ${u('m')}` : `${h} ${u('h')}`;
+  return `${m} ${u('m')}`;
+}
+
+/** «si azzera alle 14:30 (tra 2 h 14 min)»; con il giorno se non è oggi. */
+function resetText(w, now) {
+  if (!w.resetsAt) return '';
+  const at = new Date(w.resetsAt);
+  if (at.getTime() <= now) return t('limits.resetDone');
+  const time = at.toLocaleTimeString(lang(), { hour: '2-digit', minute: '2-digit' });
+  const today = at.toDateString() === new Date(now).toDateString();
+  const when = today
+    ? time
+    : `${at.toLocaleDateString(lang(), { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+  return t(today ? 'limits.resetAt' : 'limits.resetOn', { when, left: remaining(at - now) });
+}
+
+/** Finestre che valgono per l'ultimo modello usato, con la quota attuale; la più piena prima. */
+function limitWindows(now) {
+  const model = state.model?.toLowerCase();
+  return (state.limits?.windows ?? [])
+    .filter((w) => !windowModel(w.id) || !model || model.includes(windowModel(w.id)))
+    .map((w) => ({ ...w, utilization: usedNow(w, now) }))
+    .sort((a, b) => b.utilization - a.utilization);
+}
+
+function limitRow(w, now) {
+  const pct = Math.round(w.utilization * 100);
+  const reset = resetText(w, now);
+  return `<span class="limit-row">
+      <span class="limit-text"><b>${esc(windowLabel(w.id))} ${pct}%</b>${reset ? ` · ${esc(reset)}` : ''}</span>
+      <span class="limit-track"><i style="width:${pct}%;background:${limitColor(w.utilization)}"></i></span>
+    </span>`;
+}
+
+/** Striscia sotto la barra in alto: la finestra più piena; toccandola, tutte. */
+function renderLimits() {
+  const el = $('limits');
+  const now = Date.now();
+  const windows = state.confirmed && !state.ended ? limitWindows(now) : [];
+  el.hidden = windows.length === 0;
+  if (!windows.length) return;
+  el.setAttribute('aria-expanded', String(state.limitsOpen));
+  el.innerHTML = (state.limitsOpen ? windows : windows.slice(0, 1))
+    .map((w) => limitRow(w, now))
+    .join('');
+}
+
+$('limits').addEventListener('click', () => {
+  state.limitsOpen = !state.limitsOpen;
+  renderLimits();
+});
+// Le quote si azzerano col tempo e il «tra …» cambia: si ridisegna ogni 30 secondi.
+setInterval(renderLimits, 30_000);
+
+/** Versione di Jeko accanto al nome, in home; col pallino se c'è un aggiornamento. */
+function renderVersion() {
+  const el = $('version');
+  const app = state.app;
+  el.hidden = !app || state.view.name !== 'home' || !!state.ended;
+  if (el.hidden) return;
+  el.textContent = `v${app.version}`;
+  el.classList.toggle('new', !!(state.upd.info ?? app.update)?.available);
+  el.title = t('update.open');
+}
+
+/** Contenuto del popup degli aggiornamenti, se aperto. */
+function renderUpdate() {
+  const dlg = $('update');
+  if (!dlg.open) return;
+  const app = state.app;
+  const u = state.upd;
+  const info = u.info ?? app?.update ?? null;
+  const lines = [];
+  let install = false;
+  if (u.busy === 'install') lines.push(`<p class="muted">${t('update.installing')}</p>`);
+  else if (u.from && app && app.version !== u.from)
+    lines.push(`<p>${t('update.done', { v: esc(app.version) })}</p>`);
+  else if (u.from) lines.push(`<p class="muted">${t('update.restarting')}</p>`);
+  else if (!app) lines.push(`<p class="muted">${t('update.offline')}</p>`);
+  else if (!app.desktop) lines.push(`<p class="muted">${t('update.notDesktop')}</p>`);
+  else if (u.busy === 'check') lines.push(`<p class="muted">${t('update.checking')}</p>`);
+  else if (info?.error) lines.push(`<p class="error">${esc(info.error)}</p>`);
+  else if (info?.available) {
+    lines.push(`<p>${t('update.available', { v: esc(info.latest ?? '') })}</p>`);
+    if (info.notes) lines.push(`<pre>${esc(info.notes)}</pre>`);
+    if (info.blocked) lines.push(`<p class="muted">${t(`update.blocked.${info.blocked}`)}</p>`);
+    else if (app.active > 0)
+      lines.push(`<p class="muted">${t('update.busy', { n: app.active })}</p>`);
+    else {
+      install = true;
+      lines.push(`<p class="muted">${t('update.warn')}</p>`);
+    }
+  } else if (info) lines.push(`<p class="muted">${t('update.latest')}</p>`);
+  if (u.error) lines.push(`<p class="error">${esc(u.error)}</p>`);
+  const idle = !u.busy && !u.from && !!app?.desktop;
+  dlg.innerHTML = `
+    <h3>Jeko ${app ? esc(app.version) : ''}</h3>
+    ${lines.join('')}
+    <div class="actions">
+      <button type="button" class="btn ghost" data-upd="close">${t('update.close')}</button>
+      ${idle ? `<button type="button" class="btn" data-upd="check">${t('update.check')}</button>` : ''}
+      ${install && idle ? `<button type="button" class="btn primary" data-upd="install">${t('update.install')}</button>` : ''}
+    </div>`;
+}
+
+async function checkUpdate() {
+  Object.assign(state.upd, { busy: 'check', error: '' });
+  renderUpdate();
+  try {
+    state.upd.info = await api('POST', '/api/app/update/check');
+    // Il conteggio dei task al lavoro serve a sapere se si può installare.
+    state.app = await api('GET', '/api/app');
+  } catch (e) {
+    state.upd.error = e.message;
+  }
+  state.upd.busy = '';
+  renderVersion();
+  renderUpdate();
+}
+
+async function installUpdate() {
+  if (!confirm(t('update.confirm'))) return;
+  const from = state.app?.version ?? null;
+  Object.assign(state.upd, { busy: 'install', error: '', from });
+  renderUpdate();
+  try {
+    await api('POST', '/api/app/update/install', {});
+  } catch (e) {
+    // Collegamento caduto prima della risposta: Jeko si sta già riavviando.
+    if (e.message !== t('err.lost')) Object.assign(state.upd, { error: e.message, from: null });
+  }
+  state.upd.busy = '';
+  renderUpdate();
+}
+
+$('version').addEventListener('click', () => {
+  state.upd = { busy: '', info: null, error: '', from: null };
+  $('update').showModal();
+  renderUpdate();
+  void checkUpdate();
+});
+$('update').addEventListener('click', (e) => {
+  // Toccando fuori dal riquadro (sullo sfondo) si chiude.
+  const r = e.currentTarget.getBoundingClientRect();
+  const out =
+    e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  if (e.target === e.currentTarget && out) return $('update').close();
+  const act = e.target.closest('button')?.dataset.upd;
+  if (act === 'close') $('update').close();
+  if (act === 'check') void checkUpdate();
+  if (act === 'install') void installUpdate();
+});
+
 function render() {
   // I campi che l'utente sta compilando sopravvivono ai ridisegni.
   const kept = {};
@@ -866,11 +1113,15 @@ function render() {
       : state.relay
         ? `${t('status.hostOff')}${state.at ? ` · ${t('status.dataAt', { at: when(state.at) })}` : ''}`
         : t('status.relayOff');
+  renderLimits();
+  renderVersion();
+  renderUpdate();
   const main = $('main');
-  // Se si era in fondo (task più recenti), ci si resta anche quando la lista cresce.
+  // Se si era in fondo (task più recenti, ultimi messaggi), ci si resta anche quando cresce.
+  // Nel task appena aperto la pagina è corta: al caricamento si arriva in fondo alla chat.
   const atBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 24;
   main.innerHTML = html;
-  if (state.view.name === 'project' && atBottom) main.scrollTop = main.scrollHeight;
+  if (['project', 'task'].includes(state.view.name) && atBottom) main.scrollTop = main.scrollHeight;
   $('dock').innerHTML = dock;
   $('dock').hidden = !dock;
 
@@ -904,6 +1155,18 @@ async function answer(promptId, value) {
 
 $('back').addEventListener('click', () => history.back());
 
+// Il menu della chat si chiude toccando fuori (in cattura: prima che un ridisegno stacchi il tocco).
+document.addEventListener(
+  'click',
+  (e) => {
+    if (state.composer.picking !== 'menu') return;
+    if (e.target.closest('.menu-pop, [data-act="menu"]')) return;
+    state.composer.picking = null;
+    render();
+  },
+  true,
+);
+
 function onClick(e) {
   const btn = e.target.closest('button');
   if (!btn) return;
@@ -912,13 +1175,12 @@ function onClick(e) {
     state.composer.mode = d.mode;
     return render();
   }
-  if (d.act === 'workflow' || d.act === 'agent') {
-    state.composer.picking = state.composer.picking === d.act ? null : d.act;
+  if (d.act === 'menu') {
+    state.composer.picking = state.composer.picking === 'menu' ? null : 'menu';
     return render();
   }
   if (d.wf !== undefined) {
     state.composer.workflow = d.wf;
-    state.composer.picking = null;
     return render();
   }
   for (const field of ['model', 'effort']) {
@@ -1014,6 +1276,12 @@ function onClick(e) {
       const follow = followUpOf(task);
       if (follow) {
         await answer(follow.id, { kind: 'ask', value: request });
+        $('req').value = '';
+        return;
+      }
+      // Task diretto al lavoro: il messaggio aspetta in coda la fine del turno.
+      if (workingOf(task)) {
+        await api('POST', `/api/runs/${task.id}/queue`, { value: request });
         $('req').value = '';
         return;
       }

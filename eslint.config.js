@@ -62,6 +62,7 @@ export default tseslint.config(
           'addEventListener',
           'setTimeout',
           'clearTimeout',
+          'setInterval',
           'TextDecoder',
           'TextEncoder',
           'URLSearchParams',

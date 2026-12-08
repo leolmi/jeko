@@ -114,6 +114,59 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Versione di Jeko accanto al nome, in home: apre gli aggiornamenti. */
+.bar h1:has(+ .version:not([hidden])) {
+  flex: 0 1 auto;
+}
+.version {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  padding: 2px 8px;
+  font: 12px/1.4 var(--font-mono);
+  color: var(--muted);
+  background: var(--subtle);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.version[hidden] {
+  display: none;
+}
+.version:hover {
+  color: var(--fg);
+}
+.version.new::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sky);
+}
+.dialog {
+  width: min(440px, calc(100% - 32px));
+  padding: 16px 18px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+.dialog h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.dialog p {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+.dialog .actions {
+  justify-content: flex-end;
+}
+
 .status {
   display: flex;
   align-items: center;
@@ -134,6 +187,46 @@ body {
 }
 .status.off::before {
   background: var(--red);
+}
+
+/* Limiti d'uso: riga sotto la barra in alto, con la quota della finestra più piena. */
+.limits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 6px max(16px, calc((100% - 720px) / 2));
+  font: 12px/1.4 var(--font-sans);
+  color: var(--muted);
+  text-align: left;
+  background: var(--surface);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.limits[hidden] {
+  display: none;
+}
+.limit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.limit-text b {
+  font-weight: 700;
+  color: var(--fg);
+}
+.limit-track {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  background: var(--subtle);
+  border-radius: 999px;
+}
+.limit-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
 }
 
 main {
@@ -286,6 +379,12 @@ textarea:focus,
 input[type='text']:focus,
 select:focus {
   border-color: var(--faint);
+}
+/* Il focus si vede dal bordo (nella chat, quello del riquadro): niente anello celeste. */
+textarea:focus-visible,
+input[type='text']:focus-visible,
+select:focus-visible {
+  outline: none;
 }
 textarea {
   min-height: 90px;
@@ -555,54 +654,6 @@ pre {
   background: var(--surface);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
 }
-/* Modello e impegno (come jk-agent-choice): il pulsante nella barra, il pannello sopra al testo. */
-button.agent {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  padding: 4px 8px;
-  font: 12px/1.25 var(--font-sans);
-  color: var(--fg);
-  background: none;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-}
-button.agent:hover:not(:disabled) {
-  background: var(--subtle);
-}
-button.agent span {
-  color: var(--faint);
-}
-button.agent:not(:disabled)::after {
-  content: '▾';
-  color: var(--faint);
-}
-button.agent:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-/* Workflow del task: l'icona nel colore della modalità, come nella web-app. */
-button.agent.wf {
-  align-items: center;
-  background: var(--subtle);
-}
-button.agent.wf svg {
-  width: 14px;
-  height: 14px;
-  color: var(--tone-active);
-}
-.agent-panel {
-  display: grid;
-  gap: 6px;
-  margin: 8px 10px 4px;
-  padding: 10px;
-  font-size: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -625,14 +676,76 @@ button.agent.wf svg {
   background: var(--surface);
   border-color: var(--tone-active);
 }
-.btn.send {
-  margin-left: auto;
+/* Barra della chat: modello in uso, menu con tutte le scelte, invio. */
+.composer-bar {
+  flex-wrap: nowrap;
+}
+.model-label {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+  font-size: 12px;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-label span {
+  color: var(--faint);
+}
+.icon-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--subtle);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.composer .icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.icon-btn[aria-expanded='true'] {
+  color: var(--fg);
+  box-shadow: inset 0 0 0 2px var(--tone-active);
+}
+.icon-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.icon-btn.send {
   color: #fff;
   background: var(--tone-active);
-  border-color: transparent;
 }
-.btn.send:hover {
-  opacity: 0.9;
+.icon-btn.send:disabled {
+  opacity: 0.6;
+}
+/* Menu sopra la chat: controllo, workflow, modello e impegno. */
+.composer {
+  position: relative;
+}
+.menu-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 2;
+  display: grid;
+  gap: 6px;
+  max-height: 60vh;
+  padding: 12px;
+  overflow-y: auto;
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
 }
 
 /* Fra i messaggi: l'utente, e la riga per continuare o chiudere un task diretto. */

@@ -6,6 +6,7 @@ import {
   type Project,
   type RemoteStatus,
   type RunSummary,
+  type UsageLimits,
   type WorkflowRecord,
 } from '@jeko/shared';
 import { importKey, open, seal } from './seal.js';
@@ -30,6 +31,8 @@ export interface RemoteLinkOptions {
   defaultModel?: (cwd: string | null) => string | null;
   /** Lingua scelta in Jeko: anche la pagina remota usa quella. */
   lang?: () => Promise<Lang | undefined>;
+  /** Ultimi limiti d'uso dell'abbonamento: la pagina remota mostra quota e azzeramento. */
+  limits?: () => UsageLimits | null;
   /** Indirizzo a cui collegarsi, se non è quello del QR (es. il relay su questo PC). */
   hostUrl?: () => string;
   /** Solo per i test. */
@@ -37,8 +40,8 @@ export interface RemoteLinkOptions {
 }
 
 /**
- * Cosa può fare un dispositivo remoto: leggere progetti e task, avviarli, rispondere, annullare;
- * leggere, scrivere ed eliminare le note.
+ * Cosa può fare un dispositivo remoto: leggere progetti e task, avviarli, rispondere, mettere in
+ * coda messaggi, annullare; leggere, scrivere ed eliminare le note; aggiornare l'app.
  */
 const ALLOWED: [string, RegExp][] = [
   ['GET', /^\/api\/projects$/],
@@ -51,6 +54,11 @@ const ALLOWED: [string, RegExp][] = [
   ['POST', /^\/api\/runs$/],
   ['POST', /^\/api\/runs\/[\w-]+\/prompts\/[\w-]+$/],
   ['POST', /^\/api\/runs\/[\w-]+\/cancel$/],
+  ['POST', /^\/api\/runs\/[\w-]+\/queue$/],
+  // Versione e aggiornamenti dell'app (l'installazione riavvia Jeko).
+  ['GET', /^\/api\/app$/],
+  ['POST', /^\/api\/app\/update\/check$/],
+  ['POST', /^\/api\/app\/update\/install$/],
 ];
 /** Messaggi admin girati ai dispositivi; quelli segnati cambiano anche lo stato salvato. */
 const FORWARD: Partial<Record<AdminMessage['type'], boolean>> = {
@@ -62,6 +70,7 @@ const FORWARD: Partial<Record<AdminMessage['type'], boolean>> = {
   'project.added': true,
   'runs.removed': true,
   'claude.models': true,
+  limits: true,
 };
 /** Errori mandati ai dispositivi, nella lingua di Jeko. */
 const ERRORS = {
@@ -217,13 +226,19 @@ export class RemoteLink {
       this.backoff = 1000;
       this.setStatus('online');
       const clients = Array.isArray(msg['clients']) ? (msg['clients'] as string[]) : [];
-      for (const d of clients) this.online.add(d);
+      for (const d of clients) {
+        if (this.opts.store.device(d)) this.online.add(d);
+        else this.drop(d);
+      }
       // Stato nuovo per tutti: il relay potrebbe essere ripartito senza.
       await this.pushState();
       return;
     }
     if (msg['relay'] === 'client' && typeof msg['d'] === 'string') {
       if (msg['online'] === true) {
+        // Dispositivo che Jeko non conosce più (revocato o dati azzerati): la pagina lo dice
+        // invece di restare su «Collegamento…».
+        if (!this.opts.store.device(msg['d'])) return this.drop(msg['d']);
         this.online.add(msg['d']);
         await this.pushState([msg['d']]);
       } else this.online.delete(msg['d']);
@@ -233,7 +248,7 @@ export class RemoteLink {
     const m = msg['m'];
     if (typeof d !== 'string' || typeof m !== 'string') return;
     const key = await this.key(d);
-    if (!key) return;
+    if (!key) return this.drop(d);
     const opened = await open<DeviceBody>(key, 'c2h', d, m);
     if (!opened || !this.fresh(m, opened.ts)) return;
     await this.onDevice(d, opened.body);
@@ -363,6 +378,9 @@ export class RemoteLink {
       runs: stateRuns(runs ?? []).map((r) => this.withAgent(r)),
       // Workflow di sviluppo da scegliere nella chat: il primo è il predefinito.
       workflows: (workflows ?? []).filter((w) => w.kind === 'develop').map((w) => w.name),
+      // Limiti d'uso e ultimo modello usato (le finestre riservate a un modello valgono per lui).
+      limits: this.opts.limits?.() ?? null,
+      model: this.opts.defaultModel?.(null) ?? null,
     };
     for (const dev of devices) {
       if (dev.confirmed) await this.sendTo(dev.id, state, true);

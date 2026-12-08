@@ -183,6 +183,7 @@ export async function buildApp({
       return (key && m.byFolder[key]) || m.last;
     },
     lang: async () => (await settings.get()).lang,
+    limits: () => usageLimits.get(),
   });
   await app.register(remoteRoutes, { store: remoteStore, link: remote, relay, hub });
   app.addHook('onClose', async () => {
