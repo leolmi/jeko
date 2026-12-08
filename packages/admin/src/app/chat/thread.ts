@@ -326,7 +326,11 @@ import { AttachmentPreview } from '../workspace/attachment-preview';
               }
               <div class="flex items-center gap-2 text-xs text-muted">
                 <jk-icon name="hourglass" [size]="14" class="text-faint" />
-                <span>{{ i18n.t('thread.queued') }}</span>
+                <span>{{
+                  r.limited
+                    ? i18n.t('thread.queued.limited', { at: i18n.when(r.limited) })
+                    : i18n.t('thread.queued')
+                }}</span>
                 <button
                   type="button"
                   class="jk-btn-ghost px-2 py-1 text-xs"
@@ -360,6 +364,11 @@ import { AttachmentPreview } from '../workspace/attachment-preview';
                   <jk-icon name="play_arrow" [size]="14" />
                   {{ i18n.t('thread.external.resume') }}
                 </button>
+              } @else if (r.limited) {
+                <span class="text-amber-600 dark:text-amber-400">
+                  <jk-icon name="hourglass" [size]="14" class="align-[-2px]" />
+                  {{ i18n.t('thread.limited', { at: i18n.when(r.limited) }) }}
+                </span>
               } @else {
                 <span>{{
                   i18n.t(r.blank && !r.request ? 'thread.followUp.blank' : 'thread.followUp')
@@ -549,8 +558,9 @@ export class Thread {
     effect(() => {
       const p = this.followUp();
       const r = this.run();
+      // Fermo per il limite d'uso: come al lavoro, il messaggio va in coda.
       this.runs.followUp.set(
-        p && r
+        p && r && !r.limited
           ? { runId: r.id, promptId: p.id, cwd: r.cwd, paused: r.external?.label ?? null }
           : null,
       );
@@ -558,8 +568,14 @@ export class Thread {
     effect(() => {
       const r = this.run();
       const working =
-        !!r && this.direct() && !FINAL_STATUSES.includes(r.status) && !r.next && !this.followUp();
-      this.runs.working.set(working ? { runId: r.id, cwd: r.cwd } : null);
+        !!r &&
+        this.direct() &&
+        !FINAL_STATUSES.includes(r.status) &&
+        !r.next &&
+        (!this.followUp() || !!r.limited);
+      this.runs.working.set(
+        working ? { runId: r.id, cwd: r.cwd, limited: r.limited ?? null } : null,
+      );
     });
     effect(() => {
       const r = this.run();
@@ -585,6 +601,10 @@ export class Thread {
         case 'run.queued': {
           const { queued: _, ...rest } = r;
           return this.run.set(msg.queued ? { ...rest, queued: msg.queued } : rest);
+        }
+        case 'run.limited': {
+          const { limited: _, ...rest } = r;
+          return this.run.set(msg.limited ? { ...rest, limited: msg.limited } : rest);
         }
         case 'run.event':
           if (r.events.some((e) => e.seq === msg.record.seq)) return;

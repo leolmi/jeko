@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import type { Note, NoteKind, RunMode, Sequence } from '@jeko/shared';
 import { chatRoot, savedAgent, setChatRoot } from '../chat/chat-storage';
@@ -21,6 +22,7 @@ import {
   insertAt,
   moveAt,
   queueable,
+  seqStateKey,
   removeAt,
   splitGroup,
   toLocalInput,
@@ -45,7 +47,7 @@ interface Group {
  */
 @Component({
   selector: 'jk-notes-page',
-  imports: [RouterLink, Icon, Md, Menu, Segmented],
+  imports: [NgTemplateOutlet, RouterLink, Icon, Md, Menu, Segmented],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full overflow-y-auto' },
   template: `
@@ -200,36 +202,54 @@ interface Group {
                     </li>
                   }
                   @for (q of g.queue; track $index) {
-                    <li
-                      class="flex cursor-grab items-center gap-2 rounded-md bg-surface px-2 py-1.5"
-                      [class.ring-2]="chipOn() === g.id + ':' + $index"
-                      [class.ring-accent]="chipOn() === g.id + ':' + $index"
-                      [class.opacity-50]="dragIndex() === $index && dragging()?.id === q.id"
-                      draggable="true"
-                      (dragstart)="chipStart($event, q, $index)"
-                      (dragover)="chipOver($event, g, $index)"
-                      (drop)="zoneDrop($event, g, $index)"
-                      (dragend)="dragEnd()"
-                    >
-                      <span class="w-6 shrink-0 text-right text-faint tabular-nums"
-                        >{{ $index + (g.current ? 2 : 1) }}.</span
+                    <!-- Le fisse si modificano dall'elenco; le altre, non ancora prese, da qui. -->
+                    @if (editing() === q.id && !q.pinned) {
+                      <li class="flex rounded-md bg-surface px-2 py-2">
+                        <ng-container *ngTemplateOutlet="editor; context: { $implicit: q }" />
+                      </li>
+                    } @else {
+                      <li
+                        class="flex cursor-grab items-center gap-2 rounded-md bg-surface px-2 py-1.5"
+                        [class.ring-2]="chipOn() === g.id + ':' + $index"
+                        [class.ring-accent]="chipOn() === g.id + ':' + $index"
+                        [class.opacity-50]="dragIndex() === $index && dragging()?.id === q.id"
+                        draggable="true"
+                        (dragstart)="chipStart($event, q, $index)"
+                        (dragover)="chipOver($event, g, $index)"
+                        (drop)="zoneDrop($event, g, $index)"
+                        (dragend)="dragEnd()"
                       >
-                      @if (q.pinned) {
-                        <jk-icon name="push_pin" [size]="14" class="shrink-0 text-faint" />
-                      }
-                      <span class="min-w-0 flex-1 truncate" [title]="q.body">{{
-                        firstLine(q.body)
-                      }}</span>
-                      <button
-                        type="button"
-                        class="shrink-0 rounded p-0.5 text-faint hover:text-fg"
-                        [title]="i18n.t('notes.seq.remove')"
-                        [attr.aria-label]="i18n.t('notes.seq.remove')"
-                        (click)="unqueueAt(g, $index)"
-                      >
-                        <jk-icon name="close" [size]="14" />
-                      </button>
-                    </li>
+                        <span class="w-6 shrink-0 text-right text-faint tabular-nums"
+                          >{{ $index + (g.current ? 2 : 1) }}.</span
+                        >
+                        @if (q.pinned) {
+                          <jk-icon name="push_pin" [size]="14" class="shrink-0 text-faint" />
+                        }
+                        <span class="min-w-0 flex-1 truncate" [title]="q.body">{{
+                          firstLine(q.body)
+                        }}</span>
+                        @if (!q.pinned) {
+                          <button
+                            type="button"
+                            class="shrink-0 rounded p-0.5 text-faint hover:text-fg"
+                            [title]="i18n.t('notes.edit')"
+                            [attr.aria-label]="i18n.t('notes.edit')"
+                            (click)="edit(q)"
+                          >
+                            <jk-icon name="edit" [size]="14" />
+                          </button>
+                        }
+                        <button
+                          type="button"
+                          class="shrink-0 rounded p-0.5 text-faint hover:text-fg"
+                          [title]="i18n.t('notes.seq.remove')"
+                          [attr.aria-label]="i18n.t('notes.seq.remove')"
+                          (click)="unqueueAt(g, $index)"
+                        >
+                          <jk-icon name="close" [size]="14" />
+                        </button>
+                      </li>
+                    }
                   }
                 </ol>
               } @else {
@@ -279,49 +299,7 @@ interface Group {
                   <jk-icon [name]="n.kind === 'idea' ? 'lightbulb' : 'bug_report'" [size]="18" />
                 </span>
                 @if (editing() === n.id) {
-                  <div class="flex min-w-48 flex-1 flex-col gap-2">
-                    <textarea
-                      class="jk-input min-h-24 w-full font-mono text-sm"
-                      [attr.aria-label]="i18n.t('notes.edit')"
-                      [value]="editBody()"
-                      (input)="editBody.set($any($event.target).value)"
-                      (keydown.control.enter)="save(n)"
-                      (keydown.escape)="editing.set(null)"
-                    ></textarea>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <jk-segmented
-                        [label]="i18n.t('notes.kind')"
-                        [options]="kinds()"
-                        [(value)]="editKind"
-                      />
-                      <select
-                        class="jk-input w-auto max-w-56 py-1.5"
-                        [attr.aria-label]="i18n.t('notes.project')"
-                        [value]="editProject()"
-                        (change)="editProject.set($any($event.target).value)"
-                      >
-                        <option value="">{{ i18n.t('notes.noProject') }}</option>
-                        @for (p of projectOptions(); track p.id) {
-                          <option [value]="p.id">{{ p.name }}</option>
-                        }
-                      </select>
-                      <button
-                        type="button"
-                        class="jk-btn-ghost ml-auto"
-                        (click)="editing.set(null)"
-                      >
-                        {{ i18n.t('notes.cancel') }}
-                      </button>
-                      <button
-                        type="button"
-                        class="jk-btn-primary"
-                        [disabled]="!editBody().trim()"
-                        (click)="save(n)"
-                      >
-                        {{ i18n.t('notes.save') }}
-                      </button>
-                    </div>
-                  </div>
+                  <ng-container *ngTemplateOutlet="editor; context: { $implicit: n }" />
                 } @else {
                   <div class="min-w-48 flex-1">
                     <jk-md [text]="n.body" />
@@ -439,6 +417,45 @@ interface Group {
         }
       }
     </div>
+
+    <!-- Modifica di una nota: nell'elenco o nella coda (se non ancora presa in carico). -->
+    <ng-template #editor let-n>
+      <div class="flex min-w-48 flex-1 flex-col gap-2">
+        <textarea
+          class="jk-input min-h-24 w-full font-mono text-sm"
+          [attr.aria-label]="i18n.t('notes.edit')"
+          [value]="editBody()"
+          (input)="editBody.set($any($event.target).value)"
+          (keydown.control.enter)="save(n)"
+          (keydown.escape)="editing.set(null)"
+        ></textarea>
+        <div class="flex flex-wrap items-center gap-2">
+          <jk-segmented [label]="i18n.t('notes.kind')" [options]="kinds()" [(value)]="editKind" />
+          <select
+            class="jk-input w-auto max-w-56 py-1.5"
+            [attr.aria-label]="i18n.t('notes.project')"
+            [value]="editProject()"
+            (change)="editProject.set($any($event.target).value)"
+          >
+            <option value="">{{ i18n.t('notes.noProject') }}</option>
+            @for (p of projectOptions(); track p.id) {
+              <option [value]="p.id">{{ p.name }}</option>
+            }
+          </select>
+          <button type="button" class="jk-btn-ghost ml-auto" (click)="editing.set(null)">
+            {{ i18n.t('notes.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="jk-btn-primary"
+            [disabled]="!editBody().trim()"
+            (click)="save(n)"
+          >
+            {{ i18n.t('notes.save') }}
+          </button>
+        </div>
+      </div>
+    </ng-template>
   `,
 })
 export class NotesPage {
@@ -679,26 +696,8 @@ export class NotesPage {
   }
 
   protected seqState(s: Sequence): string {
-    const time = s.until ? this.i18n.time(s.until) : '';
-    if (s.status === 'waiting')
-      return this.i18n.t(
-        s.reason === 'start'
-          ? 'notes.seq.waiting.start'
-          : s.reason === 'network'
-            ? 'notes.seq.waiting.network'
-            : 'notes.seq.waiting.limit',
-        { time },
-      );
-    if (s.status === 'paused')
-      return this.i18n.t(
-        s.reason === 'failed'
-          ? 'notes.seq.paused.failed'
-          : s.reason === 'network'
-            ? 'notes.seq.paused.network'
-            : s.reason === 'interrupted'
-              ? 'notes.seq.paused.interrupted'
-              : 'notes.seq.paused.user',
-      );
+    const key = seqStateKey(s);
+    if (key) return this.i18n.t(key, { time: s.until ? this.i18n.time(s.until) : '' });
     return this.realtime.runner().connected ? '' : this.i18n.t('notes.seq.offline');
   }
 

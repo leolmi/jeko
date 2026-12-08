@@ -116,6 +116,28 @@ const SPLASH_MS = 600;
             </span>
             <jk-prefs />
           </header>
+          <!-- Claude Code è cambiato in ciò che Jeko usa (verifica una volta per versione). -->
+          @if (compat(); as c) {
+            <div
+              class="flex shrink-0 items-center gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+              role="alert"
+            >
+              <jk-icon name="warning" [size]="18" class="shrink-0" />
+              <span class="min-w-0 flex-1">{{ i18n.t('compat.banner', { v: c.version }) }}</span>
+              <a routerLink="/opzioni" class="shrink-0 underline" [title]="c.detail">{{
+                i18n.t('compat.details')
+              }}</a>
+              <button
+                type="button"
+                class="shrink-0 rounded p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900"
+                [title]="i18n.t('compat.dismiss')"
+                [attr.aria-label]="i18n.t('compat.dismiss')"
+                (click)="compatHidden.set(true)"
+              >
+                <jk-icon name="close" [size]="16" />
+              </button>
+            </div>
+          }
           <div class="flex min-h-0 flex-1">
             <!-- Pagine principali: una barra di sole icone, il nome nel suggerimento. -->
             <nav
@@ -193,6 +215,18 @@ export class App {
   protected readonly pct = percent;
   protected readonly color = limitColor;
   private readonly minDelay = signal(true);
+  /** Avviso di compatibilità chiuso: torna alla prossima apertura. */
+  protected readonly compatHidden = signal(false);
+  /** Verifica di compatibilità con claude fallita: versione e differenze trovate. */
+  protected readonly compat = computed(() => {
+    if (this.compatHidden()) return null;
+    const c = this.setup.status()?.runner.checks?.find((x) => x.id === 'claude.compat');
+    if (!c || c.ok) return null;
+    const detail = c.detail ?? '';
+    // Il dettaglio è "<versione di claude --version>: differenze"; la versione senza "(Claude Code)".
+    const version = (detail.split(':')[0] ?? '').replace(/\s*\(.*\)\s*$/, '');
+    return { version, detail };
+  });
   protected readonly phase = computed(() => {
     const s = this.setup.status();
     if (!s || this.minDelay()) return 'splash';

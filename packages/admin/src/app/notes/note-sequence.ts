@@ -1,4 +1,5 @@
 import type { Note, Sequence } from '@jeko/shared';
+import type { I18nKey } from '../core/i18n';
 
 /** Note normali da fare del gruppo da mettere in coda: dalla più vecchia, come sono state scritte. */
 export function queueable(notes: Note[]): string[] {
@@ -27,6 +28,25 @@ export function splitGroup(
     .sort((a, b) => Number(!!b.n.pinned) - Number(!!a.n.pinned) || a.i - b.i)
     .map((x) => x.n);
   return { current, queue, rest };
+}
+
+/** Testo dello stato della coda ferma o in attesa; null se lavora. */
+export function seqStateKey(s: Sequence): I18nKey | null {
+  if (s.status === 'waiting')
+    return s.reason === 'start'
+      ? 'notes.seq.waiting.start'
+      : s.reason === 'network'
+        ? 'notes.seq.waiting.network'
+        : 'notes.seq.waiting.limit';
+  if (s.status === 'paused')
+    return s.reason === 'failed'
+      ? 'notes.seq.paused.failed'
+      : s.reason === 'network'
+        ? 'notes.seq.paused.network'
+        : s.reason === 'interrupted'
+          ? 'notes.seq.paused.interrupted'
+          : 'notes.seq.paused.user';
+  return null;
 }
 
 /** Inserisce la nota prima della posizione indicata (null = in fondo). */

@@ -360,6 +360,10 @@ button.row:hover {
   background: var(--faint);
   opacity: 0.4;
 }
+/* Nuova sessione nello stesso task: tacca a sinistra, il filo si interrompe e riparte. */
+.path i.renew {
+  mask: radial-gradient(circle at 0 50%, transparent 2.5px, #000 3px);
+}
 
 /* Come jk-input; 16px perché sotto iOS ingrandisce la pagina al tocco. */
 textarea,
@@ -884,6 +888,53 @@ button.link {
 .note .actions {
   margin: 0;
   padding: 0 16px 12px 44px;
+}
+/* Coda delle note del progetto. */
+.seq {
+  border-left: 3px solid var(--sky);
+}
+.seq.waiting,
+.seq.paused {
+  border-left-color: var(--amber);
+}
+.seq-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.seq-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+}
+.seq-item .grow {
+  flex: 1;
+  min-width: 0;
+}
+.seq-item.now {
+  color: var(--sky-text);
+  cursor: pointer;
+}
+.seq-mark {
+  display: inline-flex;
+  justify-content: center;
+  min-width: 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.seq-mark svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 .note-form {
   max-width: 720px;

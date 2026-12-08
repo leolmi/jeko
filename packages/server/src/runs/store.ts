@@ -6,6 +6,7 @@ import {
   DIRECT_WORKFLOW,
   FINAL_STATUSES,
   runPath,
+  sessionBreaks,
   turnTexts,
   type AgentChoice,
   type Answer,
@@ -89,7 +90,7 @@ export interface RunLaunch {
 }
 
 /** Contenuto di `runs/<id>/run.json`: la run con le sue richieste all'utente. */
-export interface RunFile extends Omit<RunSummary, 'usage' | 'path' | 'turns' | 'agent'> {
+export interface RunFile extends Omit<RunSummary, 'usage' | 'path' | 'turns' | 'breaks' | 'agent'> {
   inputs: Record<string, string> | null;
   state: RunState | null;
   definition: Workflow | null;
@@ -134,7 +135,10 @@ const summary = ({
   ...(agent && Object.keys(agent).length && { agent }),
   usage: state?.usage ?? null,
   path: runPath({ ...run, definition, state, prompts }),
-  ...(run.workflow === DIRECT_WORKFLOW && { turns: turnTexts({ ...run, prompts }) }),
+  ...(run.workflow === DIRECT_WORKFLOW && {
+    turns: turnTexts({ ...run, prompts }),
+    breaks: sessionBreaks({ ...run, prompts }),
+  }),
 });
 
 const publicPrompt = ({ answeredAt: _, ...p }: RunFile['prompts'][number]): PromptRecord => p;
@@ -368,6 +372,22 @@ export class RunStore {
     const { queued, ...rest } = run;
     this.write({ ...rest, updatedAt: now() });
     return queued;
+  }
+
+  /** Task fermo per il limite d'uso fino a `until`, o di nuovo operativo (null); false se uguale. */
+  async setLimited(id: string, until: string | null): Promise<boolean> {
+    const run = this.runs.get(id);
+    if (!run || (run.limited ?? null) === until) return false;
+    const { limited: _, ...rest } = run;
+    this.write({ ...rest, ...(until && { limited: until }), updatedAt: now() });
+    return true;
+  }
+
+  /** Task aperti fermi per il limite d'uso, con l'ora dell'azzeramento. */
+  limitedRuns(): { id: string; until: string }[] {
+    return [...this.runs.values()]
+      .filter((r) => r.limited && !FINAL_STATUSES.includes(r.status))
+      .map((r) => ({ id: r.id, until: r.limited! }));
   }
 
   /** Chat essenziale: il task a cui la run ha passato il lavoro. */

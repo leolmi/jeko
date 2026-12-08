@@ -11,7 +11,9 @@ import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { I18n, type I18nKey } from '../core/i18n';
 import { Projects } from '../core/projects';
 import { storage } from '../core/storage';
-import type { RunSummary } from '@jeko/shared';
+import type { RunSummary, Sequence } from '@jeko/shared';
+import { Sequences } from '../core/sequences';
+import { seqStateKey } from '../notes/note-sequence';
 import { Icon } from '../ui/icon';
 import { runTone } from '../ui/mode-tone';
 import { Status } from '../ui/status';
@@ -48,6 +50,25 @@ interface DropAt {
             }}</span>
             @if (projects.drafts()[p.id]) {
               <span class="text-xs text-faint" [title]="i18n.t('ws.draft')">✎</span>
+            }
+            <!-- Coda di note da lavorare: icona e quante ne restano; ambra se ferma. -->
+            @if (sequences.of(p.id); as s) {
+              @if (s.noteIds.length || s.current) {
+                <span
+                  class="flex items-center text-xs"
+                  [class]="
+                    s.status === 'paused' ? 'text-amber-600 dark:text-amber-400' : 'text-muted'
+                  "
+                  [title]="queueTitle(s)"
+                  [attr.aria-label]="queueTitle(s)"
+                  role="img"
+                >
+                  <jk-icon [name]="s.status === 'paused' ? 'pause' : 'playlist_play'" [size]="14" />
+                  @if (s.noteIds.length) {
+                    <span>{{ s.noteIds.length }}</span>
+                  }
+                </span>
+              }
             }
             <!--
               Un pallino per task aperto, del colore della sua modalità: pulsa se lavora,
@@ -218,6 +239,15 @@ export class Sidebar {
   }
 
   protected readonly tone = runTone;
+
+  protected readonly sequences = inject(Sequences);
+
+  protected queueTitle(s: Sequence): string {
+    const key = seqStateKey(s);
+    const head = this.i18n.t('ws.queue', { n: s.noteIds.length });
+    if (!key) return head;
+    return `${head} · ${this.i18n.t(key, { time: s.until ? this.i18n.time(s.until) : '' })}`;
+  }
 
   protected statusLabel(r: RunSummary): I18nKey {
     return `status.${r.status}` as I18nKey;

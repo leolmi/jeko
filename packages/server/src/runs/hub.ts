@@ -35,6 +35,7 @@ import {
   type Workflow,
 } from '@jeko/shared';
 import type { ProjectStore } from '../projects/store.js';
+import { classifyFailure } from '../sequence/classify.js';
 import type { ClaudeModelStore } from '../settings/claude-models.js';
 import type { UserSettingsStore } from '../settings/store.js';
 import type { UsageLimitsStore } from '../settings/usage-limits.js';
@@ -75,6 +76,8 @@ export interface AppUpdates {
 
 /** Attesa tra la fine del turno e il riavvio: le pagine ricevono l'ultima risposta. */
 const RESTART_DELAY_MS = 1500;
+/** Margine dopo l'azzeramento del limite d'uso prima di mandare il messaggio in coda. */
+const LIMIT_MARGIN_MS = 30_000;
 
 export type AnswerOutcome = 'ok' | 'not-found' | 'already-answered' | 'wrong-kind' | 'external';
 /** `sent`: il task era già in attesa e il messaggio è partito subito. */
@@ -105,6 +108,8 @@ export class RunnerHub {
     string,
     { resolve: (value: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
   >();
+  /** Task fermi per il limite d'uso: all'azzeramento tornano operativi e parte la coda. */
+  private readonly limitTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private readonly runs: RunStore,
@@ -401,6 +406,8 @@ export class RunnerHub {
     const promptId = this.runs.pendingFollowUp(runId);
     const run = await this.runs.get(runId);
     if (!promptId || !run?.queued || run.external || run.next) return false;
+    // Fermo per il limite d'uso: il messaggio parte all'azzeramento.
+    if (run.limited && Date.parse(run.limited) > Date.now()) return false;
     const queued = await this.runs.takeQueued(runId);
     if (!queued) return false;
     this.broadcast({ type: 'run.queued', runId, queued: null });
@@ -410,6 +417,31 @@ export class RunnerHub {
       ...(queued.attachments?.length && { attachments: queued.attachments }),
     };
     return (await this.answer(runId, promptId, answer)) === 'ok';
+  }
+
+  /**
+   * Task diretto fermo per il limite d'uso fino a `until`, o di nuovo operativo (null): avvisa
+   * le pagine e all'azzeramento manda il messaggio in coda.
+   */
+  private async setLimited(runId: string, until: string | null): Promise<void> {
+    clearTimeout(this.limitTimers.get(runId));
+    this.limitTimers.delete(runId);
+    if (await this.runs.setLimited(runId, until))
+      this.broadcast({ type: 'run.limited', runId, limited: until });
+    if (until) this.armLimit(runId, until);
+  }
+
+  private armLimit(runId: string, until: string): void {
+    clearTimeout(this.limitTimers.get(runId));
+    const wait = Math.max(0, Date.parse(until) - Date.now()) + LIMIT_MARGIN_MS;
+    const timer = setTimeout(() => void this.releaseLimit(runId), wait);
+    timer.unref();
+    this.limitTimers.set(runId, timer);
+  }
+
+  private async releaseLimit(runId: string): Promise<void> {
+    await this.setLimited(runId, null);
+    await this.flushQueued(runId);
   }
 
   async cancel(runId: string): Promise<boolean> {
@@ -469,6 +501,7 @@ export class RunnerHub {
         return this.onAppUpdate(msg);
       case 'checks':
         this.checks = { list: msg.checks, at: new Date().toISOString() };
+        this.broadcast({ type: 'checks', checks: msg.checks });
         return;
       case 'limits':
         this.limits.set(msg.limits);
@@ -521,6 +554,8 @@ export class RunnerHub {
 
   /** Il runner ha reinviato il suo giornale: ora lo stato salvato è aggiornato. */
   private async onReady() {
+    // Dopo un riavvio: i task fermi per il limite ripartono all'azzeramento.
+    for (const { id, until } of this.runs.limitedRuns()) this.armLimit(id, until);
     await this.pump(true);
   }
 
@@ -539,6 +574,18 @@ export class RunnerHub {
     if (event.type === 'state') {
       await this.runs.saveState(run.id, event.state);
       await this.sendPath(run.id);
+    }
+    // Task diretto: turno fallito per il limite d'uso (fermo fino all'azzeramento) o riuscito.
+    if (event.type === 'step.finished' && run.workflow === DIRECT_WORKFLOW) {
+      const failure = event.ok
+        ? null
+        : classifyFailure(event.output, this.limits.get(), new Date());
+      if (failure?.reason === 'limit') await this.setLimited(run.id, failure.until);
+      else if (event.ok && run.limited) await this.setLimited(run.id, null);
+    }
+    if (event.type === 'run.finished') {
+      clearTimeout(this.limitTimers.get(run.id));
+      this.limitTimers.delete(run.id);
     }
     // Una run già conclusa non cambia esito (es. annullata quando era appena finita).
     if (event.type === 'run.finished' && !FINAL_STATUSES.includes(run.status)) {
@@ -831,6 +878,7 @@ export class RunnerHub {
         runId,
         path: run.path,
         ...(run.turns && { turns: run.turns }),
+        ...(run.breaks && { breaks: run.breaks }),
       });
   }
 

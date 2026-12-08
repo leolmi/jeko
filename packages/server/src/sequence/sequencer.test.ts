@@ -242,6 +242,32 @@ describe('code dei progetti', () => {
     expect(list.find((n) => n.id === a.id)?.status).toBe('done');
   });
 
+  it('togliendo l’ultima nota la coda in attesa dell’inizio sparisce', async () => {
+    const project = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/projects',
+        payload: { name: 'Vuota', path: 'C:\\dev\\vuota' },
+      })
+    ).json() as { id: string };
+    const a = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/notes',
+        payload: { body: 'Nota A', projectId: project.id },
+      })
+    ).json() as { id: string };
+    const url = `/api/sequences/${project.id}`;
+    const startAt = new Date(Date.now() + 3600_000).toISOString();
+    await app.inject({ method: 'PUT', url, payload: { noteIds: [a.id], startAt } });
+    expect(await sequences()).toMatchObject([{ status: 'waiting', reason: 'start' }]);
+
+    const res = await app.inject({ method: 'PUT', url, payload: { noteIds: [] } });
+    expect(res.json()).toEqual({ sequence: null });
+    expect(await sequences()).toEqual([]);
+    expect(started()).toHaveLength(0);
+  });
+
   it('non accetta progetti sconosciuti', async () => {
     const res = await app.inject({
       method: 'PUT',

@@ -46,7 +46,7 @@ export async function runDiagnostics(opts: DiagnosticsOptions): Promise<Check[]>
 
   const [git, agent] = await Promise.all([
     version(['git', '--version'], env),
-    opts.agent.checks(env),
+    opts.agent.checks(env, opts.dataDir),
   ]);
   checks.push({ id: 'git', ok: git !== null, severity: 'error', ...(git && { detail: git }) });
   checks.push(...agent);

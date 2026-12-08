@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { directWorkflow, DIRECT_FOLLOW_UP } from './direct.js';
-import { runPath, turnTexts } from './path.js';
+import { runPath, sessionBreaks, turnTexts } from './path.js';
 import type { RunState } from './run.js';
 import type { Workflow } from './schema.js';
 
@@ -96,5 +96,23 @@ describe('percorso delle run', () => {
     expect(texts.slice(0, 5)).toEqual(['t1', 't2', 't3', 't4', 't5']);
     expect(texts.slice(5, 14).every((t) => t === '')).toBe(true);
     expect(texts.slice(14)).toEqual(['t15', 't16', 't17', 't18', 't19', 't20']);
+  });
+
+  it('task diretto: i turni che aprono una nuova sessione', () => {
+    const ask = (value: string) => ({
+      prompt: { stepId: DIRECT_FOLLOW_UP },
+      answer: { kind: 'ask', value },
+    });
+    const renew = {
+      prompt: { stepId: DIRECT_FOLLOW_UP },
+      answer: { kind: 'ask', value: null, newSession: true },
+    };
+    const prompts = [ask('2'), renew, renew, ask('3'), ask('4'), renew, ask('5')];
+    expect(sessionBreaks({ workflow: 'diretto', prompts })).toEqual([2, 4]);
+    // Senza turni prima, la nuova sessione non è una ripresa.
+    expect(sessionBreaks({ workflow: 'diretto', blank: true, prompts: [renew, ask('1')] })).toEqual(
+      [],
+    );
+    expect(sessionBreaks({ workflow: 'demo', prompts })).toEqual([]);
   });
 });

@@ -175,8 +175,9 @@ export class Sequencer {
 
     if (s.current) s = await this.follow(s, at);
 
+    // Senza note da fare la coda finisce, anche se ferma o in attesa dell'ora d'inizio.
+    if (!s.current && !s.noteIds.length) return null;
     if (s.current || s.status !== 'running') return s;
-    if (!s.noteIds.length) return null;
     if (!this.d.hub.connected) return s;
     const reset = limitReset(this.d.limits.get(), at);
     if (reset) return { ...rest(s), status: 'waiting', reason: 'limit', until: reset };

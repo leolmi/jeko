@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import type { Check, SetupStatus } from '@jeko/shared';
 import { firstValueFrom } from 'rxjs';
+import { Realtime } from './realtime';
 
 /** Verifiche lato server, nella stessa forma di quelle del runner. */
 export function serverChecks(s: SetupStatus): Check[] {
@@ -28,6 +29,17 @@ export class Setup {
   readonly offline = signal(false);
   /** Primo avvio riaperto dall'app: si può chiudere senza rifarlo tutto. */
   readonly reopened = signal(false);
+
+  constructor() {
+    // Le verifiche arrivano anche dopo il caricamento (es. quella di compatibilità con claude).
+    inject(Realtime).on((msg) => {
+      if (msg.type !== 'checks') return;
+      const checkedAt = new Date().toISOString();
+      this.status.update(
+        (s) => s && { ...s, runner: { ...s.runner, checks: msg.checks, checkedAt } },
+      );
+    });
+  }
 
   async load(): Promise<SetupStatus | null> {
     try {

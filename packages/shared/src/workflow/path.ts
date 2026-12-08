@@ -68,8 +68,32 @@ interface TurnsInput {
   blank?: boolean;
   prompts?: {
     prompt: { stepId?: string };
-    answer?: { kind: string; value?: unknown } | null;
+    answer?: { kind: string; value?: unknown; newSession?: boolean } | null;
   }[];
+}
+
+/**
+ * Task diretto: gli indici dei pallini (turni) che aprono una nuova sessione di claude nello
+ * stesso task. Il primo turno non conta: è l'inizio, non una ripresa.
+ */
+export function sessionBreaks({ workflow, blank, prompts }: Omit<TurnsInput, 'request'>): number[] {
+  if (workflow !== DIRECT_WORKFLOW) return [];
+  const breaks: number[] = [];
+  let turn = blank ? 0 : 1;
+  let renewed = false;
+  for (const { prompt, answer } of prompts ?? []) {
+    if (prompt.stepId !== DIRECT_FOLLOW_UP || answer?.kind !== 'ask') continue;
+    if (answer.newSession) {
+      renewed = true;
+      continue;
+    }
+    const text = typeof answer.value === 'string' ? answer.value.trim() : '';
+    if (!text) continue;
+    if (renewed && turn > 0) breaks.push(turn);
+    renewed = false;
+    turn++;
+  }
+  return breaks;
 }
 
 /**

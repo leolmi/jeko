@@ -41,7 +41,8 @@ export interface RemoteLinkOptions {
 
 /**
  * Cosa può fare un dispositivo remoto: leggere progetti e task, avviarli, rispondere, mettere in
- * coda messaggi, annullare; leggere, scrivere ed eliminare le note; aggiornare l'app.
+ * coda messaggi, annullare; leggere, scrivere ed eliminare le note; vedere le code delle note;
+ * aggiornare l'app.
  */
 const ALLOWED: [string, RegExp][] = [
   ['GET', /^\/api\/projects$/],
@@ -49,6 +50,8 @@ const ALLOWED: [string, RegExp][] = [
   ['POST', /^\/api\/notes$/],
   ['PATCH', /^\/api\/notes\/[\w-]+$/],
   ['DELETE', /^\/api\/notes\/[\w-]+$/],
+  // Code delle note: solo da vedere.
+  ['GET', /^\/api\/sequences$/],
   ['GET', /^\/api\/runs$/],
   ['GET', /^\/api\/runs\/[\w-]+$/],
   ['POST', /^\/api\/runs$/],
@@ -72,6 +75,8 @@ const FORWARD: Partial<Record<AdminMessage['type'], boolean>> = {
   'claude.models': true,
   limits: true,
   'run.queued': false,
+  'run.limited': true,
+  sequences: false,
 };
 /** Errori mandati ai dispositivi, nella lingua di Jeko. */
 const ERRORS = {

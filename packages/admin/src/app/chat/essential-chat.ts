@@ -171,7 +171,13 @@ const DRAFT_KEY = 'chat';
         @if (working(); as w) {
           <li class="flex items-center gap-2 text-sm text-muted" aria-live="polite">
             <span class="size-2 animate-pulse rounded-full bg-amber-500"></span>
-            {{ w === 'queued' ? i18n.t('chat.queued') : workingText() }}
+            {{
+              w === 'queued'
+                ? i18n.t('chat.queued')
+                : w === 'limited'
+                  ? i18n.t('thread.limited', { at: i18n.when(limitedAt()!) })
+                  : workingText()
+            }}
           </li>
         }
       </ol>
@@ -329,6 +335,7 @@ export class EssentialChat {
   /** Claude sta lavorando o il task aspetta che si liberi il progetto. */
   protected readonly working = computed(() => {
     const h = this.head();
+    if (this.limitedAt()) return 'limited';
     if (!h || this.pending()) return null;
     if (h.status === 'queued') return 'queued';
     return h.status === 'running' ? 'running' : null;
@@ -359,6 +366,11 @@ export class EssentialChat {
     return list[Math.max(0, this.phrase()) % list.length];
   });
   /** Messaggio in coda nell'ultimo task: parte quando claude finisce il turno. */
+  /** Ultimo task fermo per il limite d'uso: fino a quando. */
+  protected readonly limitedAt = computed(() => {
+    const h = this.head();
+    return h && !FINAL_STATUSES.includes(h.status) ? (h.limited ?? null) : null;
+  });
   protected readonly queued = computed(() => {
     const run = this.chain().at(-1);
     return run?.queued ? { ...run.queued, runId: run.id } : null;
@@ -382,11 +394,13 @@ export class EssentialChat {
     const h = this.head();
     if (!h) return this.chain().length ? null : 'start';
     if (FINAL_STATUSES.includes(h.status)) return 'start';
-    return this.pending()?.prompt.kind === 'ask' ? 'continue' : 'queue';
+    // Fermo per il limite d'uso: il messaggio aspetta in coda l'azzeramento.
+    return this.pending()?.prompt.kind === 'ask' && !h.limited ? 'continue' : 'queue';
   });
   protected readonly placeholder = computed(() => {
     const h = this.head();
     if (h && FINAL_STATUSES.includes(h.status)) return this.i18n.t('chat.closed');
+    if (this.limitedAt()) return this.i18n.t('composer.limited.placeholder');
     if (this.target() === 'queue') return this.i18n.t('chat.queue.placeholder');
     return this.i18n.t('chat.placeholder');
   });
@@ -408,6 +422,10 @@ export class EssentialChat {
       switch (msg.type) {
         case 'run.status':
           return this.put({ ...r, status: msg.status, error: msg.error });
+        case 'run.limited': {
+          const { limited: _, ...rest } = r;
+          return this.put(msg.limited ? { ...rest, limited: msg.limited } : rest);
+        }
         case 'run.event':
           if (r.events.some((e) => e.seq === msg.record.seq)) return;
           return this.put({ ...r, events: [...r.events, msg.record] });

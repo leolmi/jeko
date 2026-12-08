@@ -39,6 +39,13 @@ export function collapsePath(path: StepMark[], max = MAX, edge = EDGE): Item[] {
       }
       @if ('gap' in item) {
         <span class="px-0.5 text-[10px] leading-none text-faint">…</span>
+      } @else if (isBreak(item.index)) {
+        <!-- Nuova sessione: la linea continua ma entra in una tacca, il filo si interrompe e riparte. -->
+        <span
+          class="-ml-0.5 size-2 shrink-0 rounded-full [mask:radial-gradient(circle_at_1px_50%,transparent_3.5px,#000_4px)]"
+          [class]="cls(item.mark, true)"
+          [attr.title]="breakTitle(item.index)"
+        ></span>
       } @else {
         <span
           class="size-2 shrink-0 rounded-full"
@@ -69,6 +76,8 @@ export class RunPath {
   readonly queued = input(0);
   /** Task diretto: il messaggio di ciascun turno, mostrato sul suo pallino. */
   readonly turns = input<string[]>([]);
+  /** Task diretto: indici dei pallini che aprono una nuova sessione nello stesso task. */
+  readonly breaks = input<number[]>([]);
   /** Testo dei messaggi in coda, mostrato sui pallini tratteggiati. */
   readonly queuedText = input('');
 
@@ -107,11 +116,23 @@ export class RunPath {
     return reached(i) ? `${this.tone().dot} opacity-60` : 'bg-zinc-300 dark:bg-zinc-700';
   }
 
-  protected cls(mark: StepMark): string {
+  protected isBreak(index: number): boolean {
+    return this.breaks().includes(index);
+  }
+
+  protected breakTitle(index: number): string {
+    const turn = this.turns()[index];
+    const head = this.i18n.t('thread.session.new');
+    return turn ? `${head} · ${turn}` : head;
+  }
+
+  /** `notch`: il pallino con la tacca (nuova sessione), dove l'anello verrebbe tagliato. */
+  protected cls(mark: StepMark, notch = false): string {
     switch (mark) {
       case 'done':
         return this.tone().dot;
       case 'current':
+        if (notch) return `${this.tone().dot} animate-pulse`;
         return `${this.tone().dot} animate-pulse ring-2 ring-offset-1 ring-offset-surface ${this.tone().ring}`;
       case 'failed':
         return 'bg-red-500';

@@ -6,6 +6,7 @@ import { createPermissionBridge } from '../../permissions/bridge.js';
 import { run } from '../../spawn.js';
 import type { AgentDriver } from '../driver.js';
 import { claudeAssistant } from './assist.js';
+import { claudeCompat } from './compat.js';
 import {
   claudeArgs,
   claudeToolCall,
@@ -40,13 +41,24 @@ function excludePlugins(
   return file;
 }
 
-/** Versione e accesso di claude: chiave o token nell'ambiente, o le credenziali del login. */
-async function claudeChecks(command: string[], env: NodeJS.ProcessEnv): Promise<Check[]> {
+/**
+ * Versione e accesso di claude (chiave o token nell'ambiente, o le credenziali del login) e,
+ * con `dataDir`, la compatibilità di Jeko con questa versione.
+ */
+async function claudeChecks(
+  command: string[],
+  env: NodeJS.ProcessEnv,
+  dataDir?: string,
+): Promise<Check[]> {
   const res = await run([...command, '--version'], { env, timeout: TIMEOUT, windowsHide: true });
   const version = res.code === 0 ? res.stdout.trim().split(/\r?\n/)[0] || null : null;
   const configDir = env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude');
   const byEnv = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'].find((k) => env[k]);
   const byFile = existsSync(join(configDir, '.credentials.json'));
+  const compat =
+    version && dataDir
+      ? await claudeCompat(command, version, { file: join(dataDir, 'claude-compat.json'), env })
+      : null;
   return [
     { id: 'claude', ok: version !== null, severity: 'error', detail: version ?? command.join(' ') },
     {
@@ -55,6 +67,7 @@ async function claudeChecks(command: string[], env: NodeJS.ProcessEnv): Promise<
       severity: 'warn',
       ...(byEnv ? { detail: byEnv } : byFile ? { detail: configDir } : {}),
     },
+    ...(compat ? [compat] : []),
   ];
 }
 
@@ -130,6 +143,6 @@ export function claudeDriver(command: string[] = claudeCommand()): AgentDriver {
       ],
       exists: (id) => claudeSessionExists(id),
     },
-    checks: (env) => claudeChecks(command, env),
+    checks: (env, dataDir) => claudeChecks(command, env, dataDir),
   };
 }

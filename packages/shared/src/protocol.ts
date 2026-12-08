@@ -589,6 +589,8 @@ export const RunSummarySchema = Type.Object({
   path: Type.Array(StepMarkSchema),
   /** Task diretto: il messaggio di ciascun turno, nell'ordine dei pallini (accorciato). */
   turns: Type.Optional(Type.Array(Type.String())),
+  /** Task diretto: indici dei pallini che aprono una nuova sessione nello stesso task. */
+  breaks: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
   /** Task da cui questo continua, se c'è. */
   from: Type.Optional(Id),
   /**
@@ -601,6 +603,11 @@ export const RunSummarySchema = Type.Object({
   external: Type.Optional(ExternalSessionSchema),
   /** Task diretto: messaggio in coda, inviato quando il task torna in attesa. */
   queued: Type.Optional(QueuedMessageSchema),
+  /**
+   * Task diretto fermo per il limite d'uso: fino a quando (azzeramento). Intanto i messaggi
+   * vanno in coda e partono da soli all'azzeramento.
+   */
+  limited: Type.Optional(Timestamp),
   /** Allegati della richiesta, se ce ne sono. */
   attachments: Type.Optional(Attachments),
   /** Task della chat essenziale (anche quelli a cui la chat ha passato il lavoro). */
@@ -684,11 +691,13 @@ export type AdminMessage =
   | { type: 'run.event'; runId: string; record: RunEventRecord }
   | { type: 'run.prompt'; runId: string; prompt: PromptRecord }
   /** Percorso aggiornato della run, per l'elenco dei task. */
-  | { type: 'run.path'; runId: string; path: StepMark[]; turns?: string[] }
+  | { type: 'run.path'; runId: string; path: StepMark[]; turns?: string[]; breaks?: number[] }
   /** Sessione del task aperta fuori da Jeko (pausa), o ripresa (null). */
   | { type: 'run.external'; runId: string; external: ExternalSession | null }
   /** Messaggio in coda del task cambiato (null: inviato o tolto). */
   | { type: 'run.queued'; runId: string; queued: QueuedMessage | null }
+  /** Task diretto fermo per il limite d'uso fino a `limited`, o di nuovo operativo (null). */
+  | { type: 'run.limited'; runId: string; limited: string | null }
   /** Un workflow di creazione ha aggiunto un progetto. */
   | { type: 'project.added'; project: Project }
   /** Task conclusi eliminati dall'utente. */
@@ -700,7 +709,9 @@ export type AdminMessage =
   /** Code dei progetti cambiate; le note che toccano vanno rilette. */
   | { type: 'sequences'; sequences: Sequence[] }
   /** Accesso remoto cambiato: dispositivi o collegamento col relay. */
-  | { type: 'remote' };
+  | { type: 'remote' }
+  /** Verifiche del runner aggiornate (anche quella di compatibilità con l'agente). */
+  | { type: 'checks'; checks: Check[] };
 
 // ---------- accesso remoto ----------
 

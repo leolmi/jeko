@@ -99,13 +99,15 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
               : i18n.t(
                   followUp()
                     ? 'composer.continue.placeholder'
-                    : working()
-                      ? 'composer.queue.placeholder'
-                      : fork()
-                        ? 'composer.fork.placeholder'
-                        : closed()
-                          ? 'composer.closed.placeholder'
-                          : 'composer.placeholder',
+                    : working()?.limited
+                      ? 'composer.limited.placeholder'
+                      : working()
+                        ? 'composer.queue.placeholder'
+                        : fork()
+                          ? 'composer.fork.placeholder'
+                          : closed()
+                            ? 'composer.closed.placeholder'
+                            : 'composer.placeholder',
                   { name: project()!.name }
                 )
         "
@@ -163,6 +165,8 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
             <span class="text-red-600 dark:text-red-400">{{ attachError() }}</span>
           } @else if (!rt.runner().connected) {
             {{ i18n.t('composer.queued') }}
+          } @else if (working()?.limited; as at) {
+            {{ i18n.t('composer.limited.hint', { at: i18n.when(at) }) }}
           } @else if (working()) {
             {{ i18n.t('composer.queue.hint') }}
           } @else if (busy() && !followUp()) {

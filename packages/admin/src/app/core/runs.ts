@@ -46,7 +46,12 @@ export class Runs {
    * Task diretto aperto nella pagina, al lavoro (non in attesa del messaggio seguente): il
    * composer mette il messaggio nella sua coda invece di avviare un task nuovo.
    */
-  readonly working = signal<{ runId: string; cwd: string | null } | null>(null);
+  readonly working = signal<{
+    runId: string;
+    cwd: string | null;
+    /** Fermo per il limite d'uso fino a quest'ora: il messaggio parte all'azzeramento. */
+    limited: string | null;
+  } | null>(null);
 
   constructor() {
     const rt = inject(Realtime);
@@ -55,9 +60,11 @@ export class Runs {
     rt.on((msg) => {
       if (msg.type === 'runs.removed') return this.drop(msg.ids);
       if (msg.type === 'run.path') {
-        const { runId, path, turns } = msg;
+        const { runId, path, turns, breaks } = msg;
         return this.list.update((runs) =>
-          runs.map((r) => (r.id === runId ? { ...r, path, ...(turns && { turns }) } : r)),
+          runs.map((r) =>
+            r.id === runId ? { ...r, path, ...(turns && { turns }), ...(breaks && { breaks }) } : r,
+          ),
         );
       }
       if (msg.type === 'run.external') {
@@ -77,6 +84,16 @@ export class Runs {
             if (r.id !== runId) return r;
             const { queued: _, ...rest } = r;
             return queued ? { ...rest, queued } : rest;
+          }),
+        );
+      }
+      if (msg.type === 'run.limited') {
+        const { runId, limited } = msg;
+        return this.list.update((runs) =>
+          runs.map((r) => {
+            if (r.id !== runId) return r;
+            const { limited: _, ...rest } = r;
+            return limited ? { ...rest, limited } : rest;
           }),
         );
       }

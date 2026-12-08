@@ -233,6 +233,8 @@ const state = {
   noteOpen: null,
   noteEdit: null,
   noteKind: 'idea',
+  /** Code delle note dei progetti (lavorate dal PC una dopo l'altra). */
+  sequences: [],
   /** Messaggi lunghi dell'attività aperti per intero (chiave: istante e posizione). */
   expanded: new Set(),
   error: '',
@@ -379,8 +381,9 @@ function onEvent(msg) {
     }
     case 'run.path': {
       const r = run(msg.runId);
-      if (r) r.path = msg.path;
-      if (open) state.detail.path = msg.path;
+      const upd = { path: msg.path, ...(msg.breaks && { breaks: msg.breaks }) };
+      if (r) Object.assign(r, upd);
+      if (open) Object.assign(state.detail, upd);
       break;
     }
     case 'run.prompt':
@@ -411,6 +414,17 @@ function onEvent(msg) {
       if (open) state.detail.queued = msg.queued ?? undefined;
       break;
     }
+    case 'run.limited': {
+      const r = run(msg.runId);
+      if (r) r.limited = msg.limited ?? undefined;
+      if (open) state.detail.limited = msg.limited ?? undefined;
+      break;
+    }
+    case 'sequences':
+      // La coda lavora le note: cambiano anche loro.
+      state.sequences = msg.sequences;
+      void loadNotes();
+      break;
     default:
       return;
   }
@@ -419,7 +433,13 @@ function onEvent(msg) {
 
 async function loadNotes() {
   try {
-    state.notes = await api('GET', '/api/notes');
+    const [notes, sequences] = await Promise.all([
+      api('GET', '/api/notes'),
+      // Jeko meno recente: niente code.
+      api('GET', '/api/sequences').catch(() => []),
+    ]);
+    state.notes = notes;
+    state.sequences = sequences;
     render();
   } catch {
     /* si riprova aprendo le note */
@@ -487,8 +507,10 @@ const runsOf = (project) =>
     .filter((r) => folderKey(r.cwd) === folderKey(project.path))
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
 
-function pathDots(path) {
-  return `<div class="path">${(path ?? []).map((m) => `<i class="${m}"></i>`).join('')}</div>`;
+/** Pallini del percorso; quelli che aprono una nuova sessione hanno la tacca. */
+function pathDots({ path, breaks }) {
+  const dot = (m, i) => `<i class="${m}${breaks?.includes(i) ? ' renew' : ''}"></i>`;
+  return `<div class="path">${(path ?? []).map(dot).join('')}</div>`;
 }
 
 /** Testo del task: una nuova sessione non ne ha finché non arriva il primo messaggio. */
@@ -500,7 +522,7 @@ function runRow(r, withProject = false) {
     <div class="grow">
       <div class="clip">${esc(titleOf(r))}</div>
       <div class="muted clip">${[project?.name, when(r.updatedAt), agentText(r)].filter(Boolean).map(esc).join(' · ')}</div>
-      ${pathDots(r.path)}
+      ${pathDots(r)}
     </div>
     <span class="badge ${r.status}">${esc(statusLabel(r.status))}</span>
   </button>`;
@@ -569,6 +591,44 @@ function noteCard(n) {
   </div>`;
 }
 
+/** Stato della coda in breve: al lavoro, in attesa fino a un'ora, ferma. */
+function sequenceState(seq) {
+  const time = seq.until
+    ? new Date(seq.until).toLocaleTimeString(lang(), { hour: '2-digit', minute: '2-digit' })
+    : '';
+  if (seq.status === 'waiting') return t(`seq.waiting.${seq.reason ?? 'start'}`, { time });
+  if (seq.status === 'paused') return t(`seq.paused.${seq.reason ?? 'user'}`);
+  const run = seq.current && state.runs.find((r) => r.id === seq.current.runId);
+  if (run?.status === 'waiting') return t('seq.asks');
+  return t(seq.current ? 'seq.current' : 'seq.running');
+}
+
+/** Coda del progetto: stato, nota al lavoro (apre il suo task) e quelle che aspettano. */
+function sequenceBlock(seq) {
+  const byId = new Map(state.notes.map((n) => [n.id, n]));
+  const current = seq.current && byId.get(seq.current.noteId);
+  const queue = seq.noteIds.map((id) => byId.get(id)).filter(Boolean);
+  const counts = [
+    queue.length ? t('seq.left', { n: queue.length }) : '',
+    seq.done ? t('seq.done', { n: seq.done }) : '',
+  ].filter(Boolean);
+  const row = (n, mark) => `<span class="seq-mark">${mark}</span>
+    <span class="grow clip">${esc(firstLine(n.body))}</span>`;
+  return `<div class="card seq ${seq.status}">
+    <div class="seq-head"><b>${t('seq.title')}</b>
+      <span class="badge ${seq.status === 'running' ? 'running' : 'waiting'}">${esc(sequenceState(seq))}</span>
+      <span class="muted">${esc(counts.join(' · '))}</span></div>
+    ${current ? `<button type="button" class="seq-item now" data-go-task="${esc(seq.current.runId)}">${row(current, icon('arrow'))}</button>` : ''}
+    ${queue.map((n, i) => `<div class="seq-item">${row(n, i + 1)}</div>`).join('')}
+  </div>`;
+}
+
+const firstLine = (body) =>
+  body
+    .trim()
+    .split('\n')[0]
+    .replace(/^#+\s*/, '');
+
 /** Note da lavorare per progetto, in ordine di nome; quelle senza progetto in fondo. */
 function viewNotes() {
   if (state.notes === null) return `<p class="empty">${t('notes.loading')}</p>`;
@@ -576,11 +636,20 @@ function viewNotes() {
   const known = new Set(state.projects.map((p) => p.id));
   const groups = [...state.projects]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((p) => [p.name, todo.filter((n) => n.projectId === p.id)]);
+    .map((p) => {
+      const seq = state.sequences.find((s) => s.projectId === p.id);
+      // Le note normali in coda si vedono solo lì; le fisse restano anche nell'elenco.
+      const queued = new Set(seq?.noteIds ?? []);
+      const notes = todo.filter((n) => n.projectId === p.id && (n.pinned || !queued.has(n.id)));
+      return [p.name, notes, seq];
+    });
   groups.push([t('notes.noProject'), todo.filter((n) => !known.has(n.projectId))]);
   const html = groups
-    .filter(([, notes]) => notes.length)
-    .map(([name, notes]) => `<h2>${esc(name)}</h2>${notes.map(noteCard).join('')}`)
+    .filter(([, notes, seq]) => notes.length || seq)
+    .map(
+      ([name, notes, seq]) =>
+        `<h2>${esc(name)}</h2>${seq ? sequenceBlock(seq) : ''}${notes.map(noteCard).join('')}`,
+    )
     .join('');
   return html || `<p class="empty">${t('notes.empty')}</p>`;
 }
@@ -623,13 +692,19 @@ const followUpOf = (task) =>
       null)
     : null;
 
-/** Task diretto al lavoro: il messaggio aspetta in coda la fine del turno. */
+/**
+ * Task diretto al lavoro, o fermo per il limite d'uso: il messaggio aspetta in coda la fine del
+ * turno o l'azzeramento.
+ */
 const workingOf = (task) =>
   !!task &&
   ACTIVE.includes(task.status) &&
   task.workflow === DIRECT_WORKFLOW &&
   !task.next &&
-  !followUpOf(task);
+  (!followUpOf(task) || !!task.limited);
+
+/** Seguito da scrivere subito: non se il task è fermo per il limite d'uso. */
+const continueOf = (task) => (task?.limited ? null : followUpOf(task));
 
 /** Workflow predefinito del progetto: il suo, o il primo di sviluppo ('' = non si sa). */
 const presetOf = (project) => project.workflow ?? state.workflows?.[0] ?? '';
@@ -640,7 +715,7 @@ const presetOf = (project) => project.workflow ?? state.workflows?.[0] ?? '';
  * conversazione se era diretto.
  */
 function composer(project, task = null) {
-  const follow = followUpOf(task);
+  const follow = continueOf(task);
   const working = workingOf(task);
   // Dentro un task diretto aperto (seguito o coda): modalità e modello sono i suoi.
   const inTask = !!follow || working;
@@ -896,7 +971,7 @@ function viewTask() {
       <div class="muted">${esc(d.workflow)} · ${esc(modeLabel(d.mode))} · ${when(d.createdAt)}</div>
       ${agentText(d) ? `<div class="muted">${esc(agentText(d))}</div>` : ''}
       ${origin ? `<button class="link muted clip" data-go-task="${esc(origin.id)}">${t('task.from', { request: esc(titleOf(origin)) })}</button>` : ''}
-      ${pathDots(d.path)}
+      ${pathDots(d)}
       ${d.error ? `<p class="error">${esc(d.error)}</p>` : ''}
       ${ACTIVE.includes(d.status) ? `<div class="actions"><button class="btn danger" data-act="cancel">${t('task.cancel')}</button></div>` : ''}
     </div>
@@ -910,7 +985,7 @@ function viewTask() {
     }</div>
     ${
       follow
-        ? `<div class="follow"><span>${t('task.follow')}</span>
+        ? `<div class="follow"><span>${d.limited ? t('task.limited', { at: when(d.limited) }) : t('task.follow')}</span>
             <button class="btn ghost" data-ask="${esc(follow.id)}" data-null="1">${t('task.close')}</button></div>`
         : ''
     }`;
@@ -1320,7 +1395,7 @@ function onClick(e) {
       if (!request) throw new Error(t('err.request'));
       btn.disabled = true;
       // Task diretto aperto che aspetta il seguito: il messaggio lo continua.
-      const follow = followUpOf(task);
+      const follow = continueOf(task);
       if (follow) {
         await answer(follow.id, { kind: 'ask', value: request });
         $('req').value = '';

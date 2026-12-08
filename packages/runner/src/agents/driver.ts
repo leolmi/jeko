@@ -145,6 +145,9 @@ export interface AgentDriver {
   probe?: ContextProbe;
   /** Riapertura della sessione fuori da Jeko; assente se l'agente non lo permette. */
   external?: ExternalSessions;
-  /** Verifiche dell'agente (installato, accesso…), per la diagnostica. */
-  checks(env: NodeJS.ProcessEnv): Promise<Check[]>;
+  /**
+   * Verifiche dell'agente (installato, accesso…), per la diagnostica; `dataDir` è la cartella
+   * del runner, per ciò che va ricordato tra un avvio e l'altro.
+   */
+  checks(env: NodeJS.ProcessEnv, dataDir?: string): Promise<Check[]>;
 }

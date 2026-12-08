@@ -174,6 +174,7 @@ const it = {
   'ws.empty': 'Nessun progetto: aggiungine uno.',
   'ws.creating': 'In creazione',
   'ws.draft': 'Testo in sospeso',
+  'ws.queue': 'Coda di note: {n} da avviare',
   'ws.favorites': 'Preferiti',
   'ws.favorite.add': 'Aggiungi ai preferiti',
   'ws.favorite.remove': 'Togli dai preferiti',
@@ -316,6 +317,9 @@ const it = {
   'composer.continue.placeholder': 'Continua il task su {name}…',
   'composer.queue.placeholder': 'Scrivi il prossimo messaggio del task su {name}…',
   'composer.queue.hint': 'Il task è al lavoro: il messaggio parte quando finisce il turno.',
+  'composer.limited.placeholder':
+    'Limite d’uso raggiunto: scrivi il messaggio, parte quando claude torna disponibile…',
+  'composer.limited.hint': 'Limite d’uso raggiunto: il messaggio parte dopo le {at}.',
   'composer.paused.placeholder':
     'Sessione aperta in {target}: riprendila in Jeko per continuare qui.',
   'composer.fromTask': 'Valgono quelli scelti all’avvio del task',
@@ -358,6 +362,8 @@ const it = {
   'thread.output': 'Uscita',
   'thread.followUp': 'Scrivi sotto per continuare il task',
   'thread.queued': 'In coda: parte quando finisce il turno',
+  'thread.queued.limited': 'In coda: parte dopo le {at}, all’azzeramento del limite',
+  'thread.limited': 'Limite d’uso raggiunto: il task riprende dopo le {at}',
   'thread.queued.remove': 'Togli dalla coda',
   'thread.followUp.blank': 'Scrivi sotto per cominciare',
   'thread.from': 'Continua da:',
@@ -682,6 +688,13 @@ const it = {
   'check.claude.fix': 'Installa Claude Code oppure indica il comando in Opzioni › Agente.',
   'check.claude.auth.title': 'Accesso di Claude Code',
   'check.claude.auth.fix': 'Esegui claude una volta e fai il login (o imposta ANTHROPIC_API_KEY).',
+  'check.claude.compat.title': 'Compatibilità con questa versione di Claude Code',
+  'check.claude.compat.fix':
+    'Claude Code è cambiato in ciò che Jeko usa: alcune funzioni potrebbero non andare. Aggiorna Jeko.',
+  'compat.banner':
+    'Claude Code {v} è cambiato in ciò che Jeko usa: alcune funzioni potrebbero non andare. Aggiorna Jeko.',
+  'compat.details': 'Dettagli',
+  'compat.dismiss': 'Nascondi fino alla prossima apertura',
   'check.dataDir.title': 'Cartella dati del runner',
   'check.dataDir.fix': 'La cartella deve essere scrivibile (JEKO_RUNNER_DATA per cambiarla).',
   'check.permissions.endpoint.title': 'Canale dei permessi',
@@ -857,6 +870,7 @@ const en: Record<I18nKey, string> = {
   'ws.empty': 'No projects yet: add one.',
   'ws.creating': 'Being created',
   'ws.draft': 'Unsent text',
+  'ws.queue': 'Note queue: {n} to start',
   'ws.favorites': 'Favorites',
   'ws.favorite.add': 'Add to favorites',
   'ws.favorite.remove': 'Remove from favorites',
@@ -998,6 +1012,9 @@ const en: Record<I18nKey, string> = {
   'composer.continue.placeholder': 'Continue the task on {name}…',
   'composer.queue.placeholder': 'Write the next message of the task on {name}…',
   'composer.queue.hint': 'The task is working: the message is sent when the turn ends.',
+  'composer.limited.placeholder':
+    'Usage limit reached: write the message, it is sent when claude is available again…',
+  'composer.limited.hint': 'Usage limit reached: the message is sent after {at}.',
   'composer.paused.placeholder': 'Session open in {target}: resume it in Jeko to continue here.',
   'composer.fromTask': 'Set when the task started',
   'composer.fork.placeholder':
@@ -1037,6 +1054,8 @@ const en: Record<I18nKey, string> = {
   'thread.output': 'Output',
   'thread.followUp': 'Write below to continue the task',
   'thread.queued': 'Queued: sent when the turn ends',
+  'thread.queued.limited': 'Queued: sent after {at}, when the limit resets',
+  'thread.limited': 'Usage limit reached: the task resumes after {at}',
   'thread.queued.remove': 'Remove from queue',
   'thread.followUp.blank': 'Write below to start',
   'thread.from': 'Continues from:',
@@ -1357,6 +1376,13 @@ const en: Record<I18nKey, string> = {
   'check.claude.fix': 'Install Claude Code or set the command in Options › Agent.',
   'check.claude.auth.title': 'Claude Code sign-in',
   'check.claude.auth.fix': 'Run claude once and sign in (or set ANTHROPIC_API_KEY).',
+  'check.claude.compat.title': 'Compatibility with this Claude Code version',
+  'check.claude.compat.fix':
+    'Claude Code changed in what Jeko uses: some features may not work. Update Jeko.',
+  'compat.banner':
+    'Claude Code {v} changed in what Jeko uses: some features may not work. Update Jeko.',
+  'compat.details': 'Details',
+  'compat.dismiss': 'Hide until next launch',
   'check.dataDir.title': 'Runner data folder',
   'check.dataDir.fix': 'The folder must be writable (JEKO_RUNNER_DATA to change it).',
   'check.permissions.endpoint.title': 'Permission channel',
@@ -1505,5 +1531,11 @@ export class I18n {
   /** Data e ora, per i tooltip. */
   dateTime(iso: string | Date): string {
     return `${this.date(iso)} ${this.time(iso)}`;
+  }
+
+  /** Ora se è oggi, altrimenti data e ora. */
+  when(iso: string | Date): string {
+    const d = new Date(iso);
+    return d.toDateString() === new Date().toDateString() ? this.time(d) : this.dateTime(d);
   }
 }

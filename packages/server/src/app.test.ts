@@ -394,6 +394,62 @@ describe('server', () => {
     expect(res.statusCode).toBe(409);
   });
 
+  it('task diretto fermo per il limite d’uso: il messaggio resta in coda fino all’azzeramento', async () => {
+    const { runs, hub } = (app as JekoApp).jeko;
+    const { id } = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/runs',
+        payload: { request: 'ciao', mode: 'headless', cwd: 'C:/dev/limite', direct: true },
+      })
+    ).json() as { id: string };
+    const handlers: Record<string, (d?: unknown) => void> = {};
+    hub.attachRunner({
+      OPEN: 1,
+      readyState: 1,
+      send: () => undefined,
+      close: () => undefined,
+      on: (event: string, fn: (d?: unknown) => void) => void (handlers[event] = fn),
+    });
+    const send = (m: object) => handlers['message']!(JSON.stringify(m));
+    send({ type: 'hello', runnerId: 'pc', version: '0', activeRuns: [id] });
+
+    // Turno fallito per il limite, con l'ora dell'azzeramento nel testo.
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    send({
+      type: 'run.event',
+      seq: 1,
+      event: {
+        runId: id,
+        type: 'step.finished',
+        stepId: 'seguito',
+        ok: false,
+        output: `Claude AI usage limit reached|${reset}`,
+      },
+    });
+    await vi.waitFor(async () =>
+      expect((await runs.get(id))?.limited).toBe(new Date(reset * 1000).toISOString()),
+    );
+    const p1 = '00000000-0000-4000-8000-0000000000e1';
+    const follow = { kind: 'ask', stepId: 'seguito', question: 'Altro?', required: false };
+    send({ type: 'run.prompt', runId: id, promptId: p1, prompt: follow });
+    await vi.waitFor(async () => expect((await runs.getPrompt(p1))?.status).toBe('pending'));
+
+    // In attesa ma fermo: il messaggio non parte.
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/runs/${id}/queue`,
+      payload: { value: 'dopo' },
+    });
+    expect(res.json()).toEqual({ sent: false });
+    expect((await runs.getPrompt(p1))?.answer).toBeNull();
+
+    // All'azzeramento torna operativo e il messaggio parte.
+    await (hub as unknown as { releaseLimit(id: string): Promise<void> }).releaseLimit(id);
+    expect((await runs.get(id))?.limited).toBeUndefined();
+    expect((await runs.getPrompt(p1))?.answer).toEqual({ kind: 'ask', value: 'dopo' });
+  });
+
   it('chat essenziale: parte nella cartella dei progetti e passa il lavoro al progetto', async () => {
     const { runs, hub } = (app as JekoApp).jeko;
     const start = () =>

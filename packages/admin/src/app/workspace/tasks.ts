@@ -143,6 +143,7 @@ import { Status } from '../ui/status';
                       [queued]="t.queued ? (t.queued.count ?? 1) : 0"
                       [queuedText]="t.queued?.text ?? ''"
                       [turns]="t.turns ?? []"
+                      [breaks]="t.breaks ?? []"
                     />
                   }
                 </span>
