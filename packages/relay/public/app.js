@@ -754,18 +754,24 @@ function composer(project, task = null) {
   const note = !task && state.composer.note?.projectId === project.id ? state.composer.note : null;
   return `
     <div class="composer ${tone}">
-      <div class="composer-head">
-        ${note ? `<button type="button" class="from-note" data-act="unnote" title="${esc(t('notes.unlink'))}">${icon('idea')} ${t('notes.fromNote')} ${icon('close')}</button>` : ''}
-        <span class="mode-badge">${icon(tone)} ${t(direct ? 'composer.direct' : 'composer.plan')}</span>
-      </div>
+      ${
+        note
+          ? `<div class="composer-head">
+        <button type="button" class="from-note" data-act="unnote" title="${esc(t('notes.unlink'))}">${icon('idea')} ${t('notes.fromNote')} ${icon('close')}</button>
+      </div>`
+          : ''
+      }
       ${menu}
       <textarea id="req" data-keep rows="2" aria-label="${t('composer.request')}" placeholder="${esc(placeholder)}">${note ? esc(note.body) : ''}</textarea>
       ${state.error ? `<p class="error">${esc(state.error)}</p>` : ''}
       <div class="composer-bar">
-        <span class="model-label" title="${esc(t('agent.title'))}">
-          <b>${esc(shownModel)}</b>${effort ? ` · ${esc(effortLabel(effort))}` : ''}
-          <span>· ${esc(modeLabel(mode))}${lockWf ? '' : ` · ${esc(wfLabel(chosenWf))}`}</span>
-        </span>
+        <div class="model-info">
+          <span class="model-label" title="${esc(t('agent.title'))}">
+            <b>${esc(shownModel)}</b>${effort ? ` · ${esc(effortLabel(effort))}` : ''}
+            <span>· ${esc(modeLabel(mode))}${lockWf ? '' : ` · ${esc(wfLabel(chosenWf))}`}</span>
+          </span>
+          <span class="mode-badge">${icon(tone)} ${t(direct ? 'composer.direct' : 'composer.plan')}</span>
+        </div>
         <button type="button" class="icon-btn" data-act="menu" aria-label="${t('composer.options')}" aria-expanded="${menuOpen}"
           ${inTask ? `disabled title="${fromTask}"` : `title="${t('composer.options')}"`}>${icon('tune')}</button>
         <button type="button" class="icon-btn send" data-act="start" aria-label="${esc(send)}" title="${esc(send)}">${icon('send')}</button>
@@ -966,7 +972,7 @@ function limitRow(w, now) {
   const reset = resetText(w, now);
   return `<span class="limit-row">
       <span class="limit-text"><b>${esc(windowLabel(w.id))} ${pct}%</b>${reset ? ` · ${esc(reset)}` : ''}</span>
-      <span class="limit-track"><i style="width:${pct}%;background:${limitColor(w.utilization)}"></i></span>
+      <span class="limit-track"><i data-used="${w.utilization}"></i></span>
     </span>`;
 }
 
@@ -981,6 +987,12 @@ function renderLimits() {
   el.innerHTML = (state.limitsOpen ? windows : windows.slice(0, 1))
     .map((w) => limitRow(w, now))
     .join('');
+  // La CSP blocca gli attributi style inline: larghezza e colore si impostano da qui.
+  for (const bar of el.querySelectorAll('.limit-track i')) {
+    const used = Number(bar.dataset.used);
+    bar.style.width = `${Math.round(used * 100)}%`;
+    bar.style.background = limitColor(used);
+  }
 }
 
 $('limits').addEventListener('click', () => {
