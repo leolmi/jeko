@@ -71,6 +71,7 @@ const FORWARD: Partial<Record<AdminMessage['type'], boolean>> = {
   'runs.removed': true,
   'claude.models': true,
   limits: true,
+  'run.queued': false,
 };
 /** Errori mandati ai dispositivi, nella lingua di Jeko. */
 const ERRORS = {

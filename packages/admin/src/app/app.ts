@@ -48,7 +48,7 @@ const SPLASH_MS = 600;
               @if (setup.status()?.server?.version; as v) {
                 <span class="font-mono text-xs text-muted">v{{ v }}</span>
               }
-<!--              <span class="hidden text-xs text-faint sm:inline">{{ i18n.t('app.tagline') }}</span>-->
+              <!--              <span class="hidden text-xs text-faint sm:inline">{{ i18n.t('app.tagline') }}</span>-->
             </a>
             <!-- Una versione nuova: apre il popup per installarla. -->
             @if (updates.update()?.available && updates.update()?.latest; as v) {

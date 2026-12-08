@@ -215,7 +215,7 @@ const state = {
   /**
    * Scelte della chat in fondo al progetto: controllo, workflow (`workflow`, null = il predefinito
    * del progetto), modello e impegno (`agent`, vuoto = quelli del progetto; workflow e agent
-   * ripartono da vuoti cambiando progetto) e pannello aperto (`picking`: 'agent', 'workflow' o null).
+   * ripartono da vuoti cambiando progetto) e menu aperto (`picking`: 'menu' o null).
    */
   composer: {
     mode: 'checkpoint',
@@ -295,13 +295,13 @@ async function send(body) {
   ws.send(JSON.stringify({ m: await seal(state.key, 'c2h', state.pair.d, body) }));
 }
 
-function request(method, path, body) {
+function request(method, path, body, timeoutMs = 20_000) {
   const id = `r${++reqSeq}`;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(t('err.timeout')));
-    }, 20_000);
+    }, timeoutMs);
     pending.set(id, {
       resolve: (v) => (clearTimeout(timer), resolve(v)),
       reject: (e) => (clearTimeout(timer), reject(e)),
@@ -314,8 +314,8 @@ function request(method, path, body) {
   });
 }
 
-async function api(method, path, body) {
-  const res = await request(method, path, body);
+async function api(method, path, body, timeoutMs) {
+  const res = await request(method, path, body, timeoutMs);
   if (res.status >= 400) throw new Error(res.body?.message ?? t('err.status', { n: res.status }));
   return res.body;
 }
@@ -329,7 +329,12 @@ async function onFrame(data) {
   }
   if (msg.relay === 'host') {
     state.host = msg.online;
-    if (!msg.online) state.app = null;
+    if (!msg.online) {
+      state.app = null;
+      // Jeko è caduto (o si riavvia): le richieste in corso non avranno risposta.
+      for (const [, p] of pending) p.reject(new Error(t('err.lost')));
+      pending.clear();
+    }
     if (msg.online) void send({ t: 'hello', name: deviceName() }).catch(() => {});
     return render();
   }
@@ -348,7 +353,7 @@ async function onFrame(data) {
       state.limits = body.limits ?? null;
       state.model = body.model ?? null;
       if (state.notes === null && state.host) void loadNotes();
-      if (state.app === null) void loadApp();
+      if (state.app === null && state.host) void loadApp();
     }
     return render();
   }
@@ -400,6 +405,12 @@ function onEvent(msg) {
     case 'limits':
       state.limits = msg.limits;
       return renderLimits();
+    case 'run.queued': {
+      const r = run(msg.runId);
+      if (r) r.queued = msg.queued ?? undefined;
+      if (open) state.detail.queued = msg.queued ?? undefined;
+      break;
+    }
     default:
       return;
   }
@@ -415,11 +426,16 @@ async function loadNotes() {
   }
 }
 
+let loadingApp = false;
 async function loadApp() {
+  if (loadingApp) return;
+  loadingApp = true;
   try {
     state.app = await api('GET', '/api/app');
   } catch {
     return; /* si riprova al prossimo stato */
+  } finally {
+    loadingApp = false;
   }
   renderVersion();
   renderUpdate();
@@ -881,7 +897,11 @@ function viewTask() {
     ${state.error ? `<p class="error">${esc(state.error)}</p>` : ''}
     ${prompts.length ? `<h2>${t('task.prompts')}</h2>${prompts.map(promptCard).join('')}` : ''}
     <h2>${t('task.activity')}</h2>
-    <div class="card feed">${feed(d) || `<p class="muted">${t('task.nothing')}</p>`}</div>
+    <div class="card feed">${feed(d) || `<p class="muted">${t('task.nothing')}</p>`}${
+      d.queued && ACTIVE.includes(d.status)
+        ? `<p class="you muted"><b>${t('feed.queued')}</b> ${esc(d.queued.text)}</p>`
+        : ''
+    }</div>
     ${
       follow
         ? `<div class="follow"><span>${t('task.follow')}</span>
@@ -981,6 +1001,9 @@ function renderVersion() {
   el.title = t('update.open');
 }
 
+/** Ultimo contenuto messo nel popup degli aggiornamenti. */
+let updateHtml = '';
+
 /** Contenuto del popup degli aggiornamenti, se aperto. */
 function renderUpdate() {
   const dlg = $('update');
@@ -1011,7 +1034,7 @@ function renderUpdate() {
   } else if (info) lines.push(`<p class="muted">${t('update.latest')}</p>`);
   if (u.error) lines.push(`<p class="error">${esc(u.error)}</p>`);
   const idle = !u.busy && !u.from && !!app?.desktop;
-  dlg.innerHTML = `
+  const html = `
     <h3>Jeko ${app ? esc(app.version) : ''}</h3>
     ${lines.join('')}
     <div class="actions">
@@ -1019,43 +1042,55 @@ function renderUpdate() {
       ${idle ? `<button type="button" class="btn" data-upd="check">${t('update.check')}</button>` : ''}
       ${install && idle ? `<button type="button" class="btn primary" data-upd="install">${t('update.install')}</button>` : ''}
     </div>`;
+  // Si ridisegna solo se cambia: un ridisegno a metà tocco perderebbe il clic sul pulsante.
+  if (updateHtml !== html || !dlg.firstChild) {
+    updateHtml = html;
+    dlg.innerHTML = html;
+  }
 }
 
 async function checkUpdate() {
-  Object.assign(state.upd, { busy: 'check', error: '' });
+  // Popup riaperto nel frattempo: l'esito del controllo vecchio non va nel nuovo.
+  const u = state.upd;
+  if (!state.app?.desktop) return renderUpdate();
+  Object.assign(u, { busy: 'check', error: '' });
   renderUpdate();
   try {
-    state.upd.info = await api('POST', '/api/app/update/check');
+    u.info = await api('POST', '/api/app/update/check');
     // Il conteggio dei task al lavoro serve a sapere se si può installare.
     state.app = await api('GET', '/api/app');
   } catch (e) {
-    state.upd.error = e.message;
+    u.error = e.message;
   }
-  state.upd.busy = '';
+  u.busy = '';
   renderVersion();
   renderUpdate();
 }
 
 async function installUpdate() {
   if (!confirm(t('update.confirm'))) return;
+  const u = state.upd;
   const from = state.app?.version ?? null;
-  Object.assign(state.upd, { busy: 'install', error: '', from });
+  Object.assign(u, { busy: 'install', error: '', from });
   renderUpdate();
   try {
-    await api('POST', '/api/app/update/install', {});
+    // Scaricare e scompattare può durare ben più dei 20 secondi delle altre richieste.
+    await api('POST', '/api/app/update/install', {}, 10 * 60_000);
   } catch (e) {
     // Collegamento caduto prima della risposta: Jeko si sta già riavviando.
-    if (e.message !== t('err.lost')) Object.assign(state.upd, { error: e.message, from: null });
+    if (e.message !== t('err.lost')) Object.assign(u, { error: e.message, from: null });
   }
-  state.upd.busy = '';
+  u.busy = '';
   renderUpdate();
 }
 
 $('version').addEventListener('click', () => {
-  state.upd = { busy: '', info: null, error: '', from: null };
+  // Installazione in corso: il popup riaperto continua a seguirla.
+  const installing = state.upd.busy === 'install';
+  if (!installing) state.upd = { busy: '', info: null, error: '', from: null };
   $('update').showModal();
   renderUpdate();
-  void checkUpdate();
+  if (!installing) void checkUpdate();
 });
 $('update').addEventListener('click', (e) => {
   // Toccando fuori dal riquadro (sullo sfondo) si chiude.

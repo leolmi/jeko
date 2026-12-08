@@ -54,7 +54,9 @@ export const runTone = (r: { workflow: string }): Tone =>
   template: `
     <span
       class="inline-flex items-center rounded-full font-semibold tracking-wide whitespace-nowrap uppercase"
-      [class]="tone().badge + (small() ? ' gap-1 px-2 text-[10px]' : ' gap-1.5 px-2.5 py-0.5 text-xs')"
+      [class]="
+        tone().badge + (small() ? ' gap-1 px-2 text-[10px]' : ' gap-1.5 px-2.5 py-0.5 text-xs')
+      "
       [title]="i18n.t(tone().hint)"
     >
       <jk-icon [name]="tone().icon" [size]="small() ? 11 : 14" />

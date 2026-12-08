@@ -48,7 +48,12 @@ const gate = await start(
 await until(gate.id, ['waiting']);
 await start('ricettario', 'Aggiorna le dipendenze', 'checkpoint', true);
 // bilancio-casa: task diretto che aspetta il seguito dell'utente.
-const direct = await start('bilancio-casa', 'Spiega come è organizzato il codice', 'checkpoint', true);
+const direct = await start(
+  'bilancio-casa',
+  'Spiega come è organizzato il codice',
+  'checkpoint',
+  true,
+);
 await until(direct.id, ['waiting']);
 // magazzino: workflow autonomo al lavoro mentre si scatta l'immagine.
 const busy = await start('magazzino', 'Storico dei movimenti per articolo', 'headless');

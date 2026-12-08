@@ -20,7 +20,11 @@ try {
     locale: 'it-IT',
   });
   await page.goto(`http://127.0.0.1:${PORT}/statistiche`);
-  await page.getByRole('radio', { name: '30 giorni' }).or(page.getByText('30 giorni')).first().click();
+  await page
+    .getByRole('radio', { name: '30 giorni' })
+    .or(page.getByText('30 giorni'))
+    .first()
+    .click();
   await page.waitForTimeout(1500);
   await page.screenshot({ path: target });
   console.info(`immagine: ${target}`);

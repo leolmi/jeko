@@ -29,4 +29,5 @@ if (process.env.FAKE_DIE === '1' && runs === 0) process.exit(1);
 await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLEEP ?? 0)));
 out({ type: 'result', result: `eco: ${stdin}`, is_error: false, session_id: session });
 // FAKE_LINGER: ms in cui resta vivo dopo il risultato (come claude con task in background).
-if (process.env.FAKE_LINGER) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_LINGER)));
+if (process.env.FAKE_LINGER)
+  await new Promise((r) => setTimeout(r, Number(process.env.FAKE_LINGER)));
