@@ -131,7 +131,7 @@ import { AttachmentPreview } from '../workspace/attachment-preview';
         }
       </header>
       @if (breakdown(); as b) {
-        <jk-usage-bar class="border-b border-line px-6 py-2.5" [breakdown]="b" />
+        <jk-usage-bar class="border-b border-line px-6 py-1.5" [breakdown]="b" />
       }
 
       <div #scroller class="flex-1 overflow-y-auto">

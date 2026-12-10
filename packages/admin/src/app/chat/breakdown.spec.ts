@@ -37,6 +37,8 @@ describe('buildBreakdown', () => {
     ]);
     expect(b?.total).toBeCloseTo(1);
     expect(b?.steps[0]?.share).toBeCloseTo(0.9);
+    expect(b?.last.title).toBe('IMPLEMENTA');
+    expect(b?.last.value).toBeCloseTo(0.4);
   });
 
   it('senza costo per tutti i passi usa i token', () => {

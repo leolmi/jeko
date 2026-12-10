@@ -19,6 +19,8 @@ export interface Breakdown {
   measure: 'cost' | 'tokens';
   total: number;
   steps: StepShare[];
+  /** Ultimo passo che ha consumato: solo quel giro, non la somma. */
+  last: { title: string; value: number };
 }
 
 /**
@@ -27,16 +29,18 @@ export interface Breakdown {
  */
 export function buildBreakdown(items: readonly TimelineItem[]): Breakdown | null {
   const byStep = new Map<string, { title: string; runs: number; usage: AgentUsage }>();
+  let last: { title: string; usage: AgentUsage } | undefined;
   for (const item of items) {
     if (item.kind !== 'step' || !item.usage) continue;
     const prev = byStep.get(item.stepId);
+    last = { title: item.title ?? item.stepId, usage: item.usage };
     byStep.set(item.stepId, {
-      title: item.title ?? item.stepId,
+      title: last.title,
       runs: (prev?.runs ?? 0) + 1,
       usage: addUsage(prev?.usage, item.usage),
     });
   }
-  if (byStep.size < 2) return null;
+  if (byStep.size < 2 || !last) return null;
   const all = [...byStep.values()];
   const measure = all.every((s) => s.usage.costUsd !== undefined) ? 'cost' : 'tokens';
   const value = (u: AgentUsage) => (measure === 'cost' ? (u.costUsd ?? 0) : totalTokens(u));
@@ -49,5 +53,5 @@ export function buildBreakdown(items: readonly TimelineItem[]): Breakdown | null
     share: value(s.usage) / total,
   }));
   steps.sort((a, b) => b.value - a.value);
-  return { measure, total, steps };
+  return { measure, total, steps, last: { title: last.title, value: value(last.usage) } };
 }

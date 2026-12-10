@@ -386,6 +386,8 @@ const it = {
   'usage.tokens': '{n} token',
   'breakdown.title': 'Dove va il costo',
   'breakdown.tokens': 'Dove vanno i token',
+  'breakdown.last': 'ultimo',
+  'breakdown.details': 'Mostra il dettaglio per passo',
   'usage.detail':
     'Lavoro di claude: {time} · turni {turns}\nInput {input} · Output {output}\nCache letta {cacheRead} · Cache scritta {cacheWrite}',
   'usage.cost': 'Costo stimato: {cost}',
@@ -1078,6 +1080,8 @@ const en: Record<I18nKey, string> = {
   'usage.tokens': '{n} tokens',
   'breakdown.title': 'Where the cost goes',
   'breakdown.tokens': 'Where the tokens go',
+  'breakdown.last': 'last',
+  'breakdown.details': 'Show the breakdown by step',
   'usage.detail':
     'Claude work: {time} · turns {turns}\nInput {input} · Output {output}\nCache read {cacheRead} · Cache write {cacheWrite}',
   'usage.cost': 'Estimated cost: {cost}',
