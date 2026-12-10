@@ -253,9 +253,14 @@ export class Sidebar {
     return `status.${r.status}` as I18nKey;
   }
 
+  /** Apre il progetto; se un suo task aspetta l'utente, apre direttamente quel task. */
   protected open(id: string): void {
     this.projects.activeId.set(id);
-    void this.router.navigate(['/']);
+    const waiting = this.projects
+      .views()
+      .find((p) => p.id === id)
+      ?.open.find((r) => r.status === 'waiting');
+    void this.router.navigate(waiting ? ['/runs', waiting.id] : ['/']);
   }
 
   protected toggleFavorite(id: string): void {

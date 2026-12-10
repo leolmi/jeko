@@ -631,11 +631,15 @@ export class Thread {
       this.runs.working.set(null);
     });
 
-    // Resta in fondo al filo quando arriva qualcosa di nuovo.
+    // Resta in fondo al filo quando arriva qualcosa di nuovo; aprendo un task ci va subito.
+    let shown: string | null = null;
     afterRenderEffect(() => {
       void [this.timeline(), this.run()?.queued];
       const el = this.scroller()?.nativeElement;
-      el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      if (!el) return;
+      const id = this.run()?.id ?? null;
+      el.scrollTo({ top: el.scrollHeight, behavior: id === shown ? 'smooth' : 'instant' });
+      shown = id;
     });
   }
 
