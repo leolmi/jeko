@@ -3,9 +3,12 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   linkedSignal,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { Router } from '@angular/router';
@@ -89,6 +92,7 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
         </jk-attachment-chips>
       }
       <textarea
+        #box
         class="block min-h-[calc(1lh+0.75rem)] w-full resize-none bg-transparent pt-2.5 pr-32 pl-4 text-sm leading-relaxed outline-none [field-sizing:content]"
         [attr.aria-label]="i18n.t('composer.request')"
         [placeholder]="
@@ -347,8 +351,16 @@ export class TaskComposer {
     () => !!this.project()?.path && !this.followUp()?.paused && this.draft().trim().length > 0,
   );
 
+  private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
+
   constructor() {
     effect(() => storage.set('mode', this.mode()));
+    // Richiesta di focus (es. nuova sessione): solo quelle arrivate dopo la creazione.
+    const seen = untracked(this.runs.focusComposer);
+    effect(() => {
+      if (this.runs.focusComposer() === seen) return;
+      queueMicrotask(() => this.box()?.nativeElement.focus());
+    });
   }
 
   protected setDraft(text: string): void {

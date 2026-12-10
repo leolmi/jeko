@@ -671,9 +671,15 @@ export class Thread {
     });
   }
 
-  /** Nuova sessione nello stesso task: le note restano sue, si resta qui. */
+  /**
+   * Nuova sessione nello stesso task: le note restano sue, si resta qui col cursore nella chat,
+   * pronti a incollare il riassunto copiato dalla sessione precedente.
+   */
   protected renewTask(runId: string): void {
-    this.leave(this.runs.renew(runId), () => null);
+    this.leave(this.runs.renew(runId), () => {
+      this.runs.focusComposer.update((n) => n + 1);
+      return null;
+    });
   }
 
   /**

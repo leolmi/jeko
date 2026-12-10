@@ -52,6 +52,8 @@ export class Runs {
     /** Fermo per il limite d'uso fino a quest'ora: il messaggio parte all'azzeramento. */
     limited: string | null;
   } | null>(null);
+  /** Cresce a ogni richiesta di portare il cursore nel composer (es. dopo una nuova sessione). */
+  readonly focusComposer = signal(0);
 
   constructor() {
     const rt = inject(Realtime);
