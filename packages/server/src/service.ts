@@ -198,8 +198,6 @@ export async function runService({ desktop }: { desktop: boolean }): Promise<voi
         },
       },
     };
-    const nl = parseNeutralinoInfo(process.env['JEKO_NL']);
-    if (nl) wins.attach(nl);
   }
 
   app = await buildApp({
@@ -221,6 +219,9 @@ export async function runService({ desktop }: { desktop: boolean }): Promise<voi
     throw e;
   }
   app.log.info(`Jeko ${VERSION}, dati in ${dataDir}`);
+  // La finestra che ha avviato il servizio: solo ora, perché la tray legge le opzioni da `app`.
+  const nl = parseNeutralinoInfo(process.env['JEKO_NL']);
+  if (windows && nl) windows.attach(nl);
 
   const log =
     (level: 'info' | 'warn' | 'error') =>

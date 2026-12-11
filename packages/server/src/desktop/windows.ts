@@ -85,7 +85,8 @@ export class DesktopWindows {
   }
 
   private async setTray(link: WindowLink): Promise<void> {
-    const t = await this.opts.texts();
+    // Un errore qui non deve far cadere il servizio: si rinuncia alla lingua delle voci.
+    const t = await this.opts.texts().catch(() => ({ open: 'Apri Jeko', quit: 'Esci' }));
     await link.call('os.setTray', {
       icon: TRAY_ICON,
       menuItems: [
