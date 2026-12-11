@@ -2,6 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DIRECT_WORKFLOW, type Note, type RunSummary, type WorkflowRecord } from '@jeko/shared';
+import { Dialog } from '../core/dialog';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { isOpen, Projects } from '../core/projects';
@@ -194,6 +195,7 @@ import { Status } from '../ui/status';
 })
 export class Tasks {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   protected readonly projects = inject(Projects);
   protected readonly DIRECT = DIRECT_WORKFLOW;
   protected readonly showClosed = signal(false);
@@ -226,12 +228,12 @@ export class Tasks {
   protected closedIds = (closed: RunSummary[]) => closed.map((r) => r.id);
 
   /** Elimina task conclusi, con i loro eventi: uno (con la sua richiesta) o tutti i chiusi. */
-  protected deleteTasks(ids: string[], request: string | null): void {
+  protected async deleteTasks(ids: string[], request: string | null): Promise<void> {
     const ask =
       request === null
         ? this.i18n.t('tasks.deleteClosed.confirm', { n: ids.length })
         : this.i18n.t('tasks.delete.confirm', { request: request.slice(0, 80) });
-    if (!globalThis.confirm(ask)) return;
+    if (!(await this.dialog.confirm(ask))) return;
     this.deleteError.set(false);
     this.runs.remove(ids).catch(() => this.deleteError.set(true));
   }
@@ -241,15 +243,19 @@ export class Tasks {
   }
 
   /** Mette la nota nella chat al posto del testo che c'è, chiedendo prima se ce n'è altro. */
-  protected noteToChat(n: Note): void {
+  protected async noteToChat(n: Note): Promise<void> {
     const draft = (this.projects.drafts()[n.projectId ?? ''] ?? '').trim();
-    if (draft && draft !== n.body.trim() && !globalThis.confirm(this.i18n.t('tasks.notes.replace')))
+    if (
+      draft &&
+      draft !== n.body.trim() &&
+      !(await this.dialog.confirm(this.i18n.t('tasks.notes.replace')))
+    )
       return;
     this.notes.toTask(n, { replace: true });
   }
 
-  protected remove(id: string, name: string): void {
-    if (!globalThis.confirm(this.i18n.t('tasks.remove.confirm', { name }))) return;
+  protected async remove(id: string, name: string): Promise<void> {
+    if (!(await this.dialog.confirm(this.i18n.t('tasks.remove.confirm', { name })))) return;
     void this.projects.remove(id).catch(() => undefined);
   }
 }

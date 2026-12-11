@@ -24,6 +24,7 @@ import {
   type RunDetail,
 } from '@jeko/shared';
 import { Attachments } from '../core/attachments';
+import { Dialog } from '../core/dialog';
 import { I18n } from '../core/i18n';
 import { acceptsPhrase, Phrases } from '../core/phrases';
 import { Projects } from '../core/projects';
@@ -297,13 +298,13 @@ const DRAFT_KEY = 'chat';
         @if (refreshLabel(); as label) {
           <button
             type="button"
-            class="absolute right-2 bottom-2 flex size-9 items-center justify-center rounded-full bg-accent text-accent-fg shadow-md transition hover:scale-105 disabled:opacity-40"
+            class="absolute right-2 bottom-2 flex size-9 items-center justify-center text-accent transition hover:scale-110 disabled:opacity-40"
             [disabled]="target() !== 'continue' || sending()"
             [title]="label"
             [attr.aria-label]="label"
             (click)="refreshSession()"
           >
-            <jk-icon name="refresh" [size]="20" />
+            <jk-icon name="refresh" [size]="30" />
           </button>
         }
       </div>
@@ -315,6 +316,7 @@ const DRAFT_KEY = 'chat';
 })
 export class EssentialChat {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   private readonly http = inject(HttpClient);
   private readonly runs = inject(Runs);
   private readonly projects = inject(Projects);
@@ -789,7 +791,7 @@ export class EssentialChat {
    * Nuova idea: chiude il task in corso e torna alla pagina vuota. Chiede conferma se il task
    * lavora o è già su un progetto.
    */
-  protected newIdea(): void {
+  protected async newIdea(): Promise<void> {
     const h = this.head();
     const project = this.projects.of(this.chain().at(-1))?.name;
     const clear = () => {
@@ -805,7 +807,7 @@ export class EssentialChat {
       const ask = project
         ? this.i18n.t('chat.newIdea.confirmProject', { name: project })
         : this.i18n.t('chat.newIdea.confirm');
-      if (!globalThis.confirm(ask)) return;
+      if (!(await this.dialog.confirm(ask))) return;
     }
     this.resetting.set(true);
     if (idle && p) {

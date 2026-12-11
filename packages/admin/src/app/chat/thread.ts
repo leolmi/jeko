@@ -24,6 +24,7 @@ import {
   type RunDetail,
   type TaskProcess,
 } from '@jeko/shared';
+import { Dialog } from '../core/dialog';
 import { I18n, type I18nKey } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { Projects } from '../core/projects';
@@ -467,6 +468,7 @@ import { AttachmentPreview } from '../workspace/attachment-preview';
 })
 export class Thread {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   private readonly http = inject(HttpClient);
   readonly id = input.required<string>();
 
@@ -696,12 +698,12 @@ export class Thread {
     this.runs.resumeSession(runId).subscribe({
       next: ({ closed }) => {
         this.resuming.set(false);
-        if (closed) globalThis.alert(this.i18n.t('open.session.closed'));
+        if (closed) void this.dialog.alert(this.i18n.t('open.session.closed'));
       },
       error: (e: unknown) => {
         this.resuming.set(false);
         const error = e instanceof HttpErrorResponse ? (e.error?.message ?? e.message) : String(e);
-        globalThis.alert(this.i18n.t('thread.external.failed', { error }));
+        void this.dialog.alert(this.i18n.t('thread.external.failed', { error }));
       },
     });
   }
@@ -759,13 +761,13 @@ export class Thread {
   }
 
   /** Elimina il task concluso con la sua storia e torna ai task del progetto. */
-  protected remove(): void {
+  protected async remove(): Promise<void> {
     const r = this.run();
     if (!r) return;
     const ask = this.i18n.t('tasks.delete.confirm', {
       request: (r.request || this.i18n.t('tasks.blank')).slice(0, 80),
     });
-    if (!globalThis.confirm(ask)) return;
+    if (!(await this.dialog.confirm(ask))) return;
     this.runs
       .remove([r.id])
       .then(() => this.router.navigate(['/']))
@@ -787,7 +789,7 @@ export class Thread {
     if (!r || this.stopping()) return;
     const fail = (e: unknown) => {
       const error = e instanceof HttpErrorResponse ? (e.error?.message ?? e.message) : String(e);
-      globalThis.alert(this.i18n.t('thread.processes.failed', { error }));
+      void this.dialog.alert(this.i18n.t('thread.processes.failed', { error }));
     };
     this.stopping.set(true);
     try {
@@ -796,9 +798,10 @@ export class Thread {
       );
       this.processes.set(list);
       const alive = list.filter((p) => p.alive);
-      if (alive.length === 0) return globalThis.alert(this.i18n.t('thread.processes.none'));
+      if (alive.length === 0) return void this.dialog.alert(this.i18n.t('thread.processes.none'));
       const lines = alive.map((p) => `• PID ${p.pid}: ${p.command}`).join('\n');
-      if (!globalThis.confirm(this.i18n.t('thread.processes.confirm', { list: lines }))) return;
+      if (!(await this.dialog.confirm(this.i18n.t('thread.processes.confirm', { list: lines }))))
+        return;
       this.processes.set(
         await firstValueFrom(this.http.post<TaskProcess[]>(`/api/runs/${r.id}/processes/stop`, {})),
       );

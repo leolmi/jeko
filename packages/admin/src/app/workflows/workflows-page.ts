@@ -22,6 +22,7 @@ import {
   type WorkflowRecord,
 } from '@jeko/shared';
 import { firstValueFrom } from 'rxjs';
+import { Dialog } from '../core/dialog';
 import { I18n, type I18nKey } from '../core/i18n';
 import { Projects } from '../core/projects';
 import { Realtime } from '../core/realtime';
@@ -346,6 +347,7 @@ const CHECK_DELAY_MS = 300;
 })
 export class WorkflowsPage {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   protected readonly rt = inject(Realtime);
   private readonly http = inject(HttpClient);
   private readonly projects = inject(Projects);
@@ -489,7 +491,7 @@ export class WorkflowsPage {
       name,
       n: used,
     });
-    if (this.saving() || !globalThis.confirm(ask)) return;
+    if (this.saving() || !(await this.dialog.confirm(ask))) return;
     this.saving.set(true);
     this.deleteError.set(false);
     try {

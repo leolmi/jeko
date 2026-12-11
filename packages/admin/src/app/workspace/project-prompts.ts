@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { FormsModule } from '@angular/forms';
 import type { Issue, ProjectPrompt } from '@jeko/shared';
 import { firstValueFrom, type Observable } from 'rxjs';
+import { Dialog } from '../core/dialog';
 import { I18n } from '../core/i18n';
 import { Icon } from '../ui/icon';
 
@@ -120,6 +121,7 @@ const NAME = /^[a-z][a-z0-9-]*$/;
 })
 export class ProjectPrompts {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   private readonly http = inject(HttpClient);
   readonly projectId = input.required<string>();
   /** Prompt chiamati dal workflow del progetto: si mostrano anche se mancano. */
@@ -172,7 +174,7 @@ export class ProjectPrompts {
   }
 
   protected async remove(name: string): Promise<void> {
-    if (!globalThis.confirm(this.i18n.t('prompts.delete.confirm', { name }))) return;
+    if (!(await this.dialog.confirm(this.i18n.t('prompts.delete.confirm', { name })))) return;
     await this.call(() => this.http.delete<ProjectPrompt[]>(this.url(name)));
   }
 

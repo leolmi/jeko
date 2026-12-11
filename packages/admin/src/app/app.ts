@@ -18,6 +18,7 @@ import { limitColor, percent } from './ui/limits';
 import { UpdatePrompt } from './settings/update-prompt';
 import { Splash } from './setup/splash';
 import { Wizard } from './setup/wizard';
+import { DialogHost } from './ui/dialog-host';
 import { Icon, type IconName } from './ui/icon';
 import { runTone } from './ui/mode-tone';
 import { Prefs } from './ui/prefs';
@@ -27,7 +28,7 @@ const SPLASH_MS = 600;
 
 @Component({
   selector: 'jk-root',
-  imports: [RouterOutlet, RouterLink, Splash, Wizard, Prefs, Icon, UpdatePrompt],
+  imports: [RouterOutlet, RouterLink, Splash, Wizard, Prefs, Icon, UpdatePrompt, DialogHost],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @switch (phase()) {
@@ -201,6 +202,7 @@ const SPLASH_MS = 600;
         <jk-update-prompt />
       }
     }
+    <jk-dialog-host />
   `,
 })
 export class App {

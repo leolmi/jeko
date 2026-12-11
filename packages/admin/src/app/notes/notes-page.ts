@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import type { Note, NoteKind, RunMode, Sequence } from '@jeko/shared';
 import { chatRoot, savedAgent, setChatRoot } from '../chat/chat-storage';
 import { chatChain } from '../chat/essential-items';
+import { Dialog } from '../core/dialog';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
 import { Projects } from '../core/projects';
@@ -460,6 +461,7 @@ interface Group {
 })
 export class NotesPage {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   protected readonly notes = inject(Notes);
   private readonly projects = inject(Projects);
   private readonly router = inject(Router);
@@ -563,7 +565,7 @@ export class NotesPage {
    * sullo stesso progetto la nota va in coda al suo task; altrimenti parte una chat nuova
    * (sul progetto della nota, se ce l'ha), che sostituisce quella in corso senza chiuderla.
    */
-  protected toChat(n: Note): void {
+  protected async toChat(n: Note): Promise<void> {
     if (this.chatting()) return;
     const head = chatChain(chatRoot(), this.runs.list()).at(-1);
     const headProject = head?.parent ? (this.projects.of(head) ?? null) : null;
@@ -576,7 +578,7 @@ export class NotesPage {
             ? this.i18n.t('notes.toChat.replaceProject', { name: headProject.name })
             : this.i18n.t('notes.toChat.replace')
           : this.i18n.t('notes.toChat.confirm');
-    if (!globalThis.confirm(ask)) return;
+    if (!(await this.dialog.confirm(ask))) return;
     this.chatting.set(true);
     this.error.set(false);
     const opened = () =>
@@ -725,8 +727,8 @@ export class NotesPage {
     this.queueCall(this.sequences.resume(s.projectId));
   }
 
-  protected seqClear(s: Sequence): void {
-    if (!globalThis.confirm(this.i18n.t('notes.seq.clear.confirm'))) return;
+  protected async seqClear(s: Sequence): Promise<void> {
+    if (!(await this.dialog.confirm(this.i18n.t('notes.seq.clear.confirm')))) return;
     this.queueCall(this.sequences.remove(s.projectId));
   }
 
@@ -769,7 +771,7 @@ export class NotesPage {
     this.dragEnd();
     if (!from || queued || !canMerge(from, to)) return;
     const body = mergedBody(from, to);
-    if (!body) return globalThis.alert(this.i18n.t('notes.merge.tooLong'));
+    if (!body) return void this.dialog.alert(this.i18n.t('notes.merge.tooLong'));
     this.error.set(false);
     this.notes
       .update(to, { body })
@@ -789,8 +791,12 @@ export class NotesPage {
     navigator.clipboard.writeText(n.body).catch(() => this.error.set(true));
   }
 
-  protected remove(n: Note): void {
-    if (!globalThis.confirm(this.i18n.t('notes.delete.confirm', { text: n.body.slice(0, 80) })))
+  protected async remove(n: Note): Promise<void> {
+    if (
+      !(await this.dialog.confirm(
+        this.i18n.t('notes.delete.confirm', { text: n.body.slice(0, 80) }),
+      ))
+    )
       return;
     this.notes.remove(n).catch(() => this.error.set(true));
   }

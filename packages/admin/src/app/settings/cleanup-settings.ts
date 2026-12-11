@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import type { CleanupItem, CleanupReport, CleanupResult } from '@jeko/shared';
 import { firstValueFrom } from 'rxjs';
+import { Dialog } from '../core/dialog';
 import { I18n, type I18nKey } from '../core/i18n';
 import { Projects } from '../core/projects';
 import { Icon, type IconName } from '../ui/icon';
@@ -128,6 +129,7 @@ const ICONS: Record<CleanupItem['kind'], IconName> = {
 })
 export class CleanupSettings {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   private readonly http = inject(HttpClient);
   private readonly projects = inject(Projects);
   protected readonly dayOptions = DAYS;
@@ -214,9 +216,10 @@ export class CleanupSettings {
   }
 
   protected async remove(item: CleanupItem): Promise<void> {
-    if (!globalThis.confirm(this.i18n.t('cleanup.confirm', { what: this.title(item) }))) return;
+    if (!(await this.dialog.confirm(this.i18n.t('cleanup.confirm', { what: this.title(item) }))))
+      return;
     const risk = cleanupRisk(item);
-    if (risk && !globalThis.confirm(this.i18n.t(`cleanup.confirm.${risk}`))) return;
+    if (risk && !(await this.dialog.confirm(this.i18n.t(`cleanup.confirm.${risk}`)))) return;
     this.removing.set(item.id);
     this.error.set('');
     try {

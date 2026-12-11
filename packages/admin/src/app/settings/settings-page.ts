@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { AppUpdate } from '../core/app-update';
+import { Dialog } from '../core/dialog';
 import { I18n } from '../core/i18n';
 import { Setup } from '../core/setup';
 import { Icon } from '../ui/icon';
@@ -149,6 +150,7 @@ import { SessionSettings } from './session-settings';
 })
 export class SettingsPage {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   private readonly setup = inject(Setup);
   protected readonly updates = inject(AppUpdate);
   protected readonly app = this.updates.info;
@@ -161,15 +163,15 @@ export class SettingsPage {
     void this.updates.load();
   }
 
-  protected install(): void {
+  protected async install(): Promise<void> {
     const v = this.update()?.latest ?? '';
-    if (!globalThis.confirm(this.i18n.t('update.confirm', { v }))) return;
+    if (!(await this.dialog.confirm(this.i18n.t('update.confirm', { v })))) return;
     void this.updates.install();
   }
 
   /** Torna al wizard del primo avvio: le opzioni e i dati restano. */
-  protected reopen(): void {
-    if (this.busy() || !globalThis.confirm(this.i18n.t('setup.reopen.confirm'))) return;
+  protected async reopen(): Promise<void> {
+    if (this.busy() || !(await this.dialog.confirm(this.i18n.t('setup.reopen.confirm')))) return;
     this.busy.set(true);
     this.error.set(false);
     this.setup

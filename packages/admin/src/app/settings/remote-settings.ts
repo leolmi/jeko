@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '
 import type { RemoteInfo } from '@jeko/shared';
 import qrcode from 'qrcode-generator';
 import { firstValueFrom } from 'rxjs';
+import { Dialog } from '../core/dialog';
 import { I18n } from '../core/i18n';
 import { Realtime } from '../core/realtime';
 import { Icon } from '../ui/icon';
@@ -170,6 +171,7 @@ import { Icon } from '../ui/icon';
 })
 export class RemoteSettings {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   private readonly http = inject(HttpClient);
   protected readonly info = signal<RemoteInfo | null>(null);
   protected readonly url = signal('');
@@ -264,9 +266,8 @@ export class RemoteSettings {
     });
   }
 
-  protected revoke(id: string, confirmed: boolean): Promise<void> {
-    if (confirmed && !globalThis.confirm(this.i18n.t('remote.revoke.confirm')))
-      return Promise.resolve();
+  protected async revoke(id: string, confirmed: boolean): Promise<void> {
+    if (confirmed && !(await this.dialog.confirm(this.i18n.t('remote.revoke.confirm')))) return;
     return this.run(async () => {
       if (this.pairing()?.id === id) this.pairing.set(null);
       this.set(

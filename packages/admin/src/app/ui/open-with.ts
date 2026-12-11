@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import type { OpenProject, OpenTarget } from '@jeko/shared';
+import { Dialog } from '../core/dialog';
 import { I18n } from '../core/i18n';
 import { OpenTargets } from '../core/open-targets';
 import { Settings } from '../core/settings';
@@ -71,6 +72,7 @@ import { Menu, MENU_ITEM } from './menu';
 })
 export class OpenWith {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   protected readonly targets = inject(OpenTargets);
   private readonly http = inject(HttpClient);
   private readonly settings = inject(Settings);
@@ -121,10 +123,10 @@ export class OpenWith {
       error: (e: unknown) => {
         if (!(e instanceof HttpErrorResponse)) return this.error.set(true);
         if (e.status === 410)
-          return globalThis.alert(
+          return void this.dialog.alert(
             this.i18n.t(e.error?.closed ? 'open.session.closed' : 'open.session.missing'),
           );
-        globalThis.alert(e.error?.message ?? e.message);
+        void this.dialog.alert(e.error?.message ?? e.message);
       },
     });
   }

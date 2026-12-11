@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Issue } from '@jeko/shared';
+import { Dialog } from '../core/dialog';
 import { I18n } from '../core/i18n';
 import { Templates } from '../core/templates';
 import { Icon } from '../ui/icon';
@@ -88,6 +89,7 @@ import { Icon } from '../ui/icon';
 })
 export class TemplateEditor {
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(Dialog);
   protected readonly templates = inject(Templates);
 
   /** Template in modifica; '' = uno nuovo. */
@@ -128,7 +130,7 @@ export class TemplateEditor {
 
   protected async remove(): Promise<void> {
     const name = this.selected();
-    if (!name || !globalThis.confirm(this.i18n.t('tpl.delete.confirm', { name }))) return;
+    if (!name || !(await this.dialog.confirm(this.i18n.t('tpl.delete.confirm', { name })))) return;
     this.start();
     try {
       await this.templates.remove(name);
