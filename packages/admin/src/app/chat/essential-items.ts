@@ -100,6 +100,16 @@ export function sessionFill(run: RunDetail | undefined): number | null {
   return null;
 }
 
+/**
+ * L'ultima risposta di claude propone di passare a una nuova sessione con un messaggio da
+ * incollare (in un blocco di codice): si può rinnovare anche se la sessione non è piena.
+ */
+export function proposesNewSession(items: EssentialItem[]): boolean {
+  const last = items.at(-1);
+  if (last?.kind !== 'agent') return false;
+  return /```/.test(last.text) && /nuova sessione|new session/i.test(last.text);
+}
+
 /** Richiesta aperta del task: il messaggio seguente o una domanda di claude; null se nessuna. */
 export function pendingPrompt(run: RunDetail | undefined): PromptRecord | null {
   if (!run || FINAL_STATUSES.includes(run.status)) return null;

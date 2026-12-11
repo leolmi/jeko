@@ -1,5 +1,12 @@
 import { DIRECT_FOLLOW_UP, type RunDetail, type RunSummary } from '@jeko/shared';
-import { chatChain, essentialItems, pendingPrompt, sessionFill } from './essential-items';
+import {
+  chatChain,
+  type EssentialItem,
+  essentialItems,
+  pendingPrompt,
+  proposesNewSession,
+  sessionFill,
+} from './essential-items';
 
 const T = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 const ID = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
@@ -177,5 +184,24 @@ describe('pendingPrompt', () => {
 
   it('nessuna a task chiuso', () => {
     expect(pendingPrompt(detail({ status: 'done' }))).toBeNull();
+  });
+});
+
+describe('proposesNewSession', () => {
+  const agent = (text: string): EssentialItem => ({ kind: 'agent', key: 'a', text });
+  const block = 'Lavoro concluso. Conviene una nuova sessione:\n\n```\nStato: fatto.\n```';
+
+  it('sì se l’ultima risposta propone una nuova sessione con un blocco da copiare', () => {
+    expect(proposesNewSession([agent(block)])).toBe(true);
+    expect(proposesNewSession([agent('Move to a New Session:\n```\nx\n```')])).toBe(true);
+  });
+
+  it('no senza blocco, senza la proposta o se non è l’ultima voce', () => {
+    expect(proposesNewSession([agent('Apri una nuova sessione.')])).toBe(false);
+    expect(proposesNewSession([agent('```\ncodice\n```')])).toBe(false);
+    expect(
+      proposesNewSession([agent(block), { kind: 'user', key: 'u', runId: ID(1), text: 'ok' }]),
+    ).toBe(false);
+    expect(proposesNewSession([])).toBe(false);
   });
 });

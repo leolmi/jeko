@@ -42,6 +42,7 @@ import {
   chatChain,
   essentialItems,
   pendingPrompt,
+  proposesNewSession,
   SESSION_FULL,
   sessionFill,
 } from './essential-items';
@@ -272,7 +273,7 @@ const DRAFT_KEY = 'chat';
             <div
               aria-hidden="true"
               class="pointer-events-none absolute inset-0 overflow-hidden px-4 py-3 text-base leading-relaxed break-words whitespace-pre-wrap"
-              [class.pr-12]="!!fill()"
+              [class.pr-12]="!!refreshLabel()"
             >
               <span class="invisible">{{ draft() }}</span><span class="text-faint">{{ r }}</span>
             </div>
@@ -289,17 +290,17 @@ const DRAFT_KEY = 'chat';
             (keydown.enter)="onEnter($event)"
             (keydown)="onKeydown($event)"
             (paste)="onPaste($event)"
-            [class.pr-12]="!!fill()"
+            [class.pr-12]="!!refreshLabel()"
           ></textarea>
         </div>
-        <!-- Sessione quasi piena: claude scrive il messaggio di continuazione e ne apre una nuova. -->
-        @if (fill(); as f) {
+        <!-- Sessione quasi piena o nuova sessione proposta da claude: si apre col messaggio di continuazione. -->
+        @if (refreshLabel(); as label) {
           <button
             type="button"
             class="absolute right-2 bottom-2 flex size-9 items-center justify-center rounded-full bg-accent text-accent-fg shadow-md transition hover:scale-105 disabled:opacity-40"
             [disabled]="target() !== 'continue' || sending()"
-            [title]="i18n.t('chat.refresh', { pct: pct(f) })"
-            [attr.aria-label]="i18n.t('chat.refresh', { pct: pct(f) })"
+            [title]="label"
+            [attr.aria-label]="label"
             (click)="refreshSession()"
           >
             <jk-icon name="refresh" [size]="20" />
@@ -404,6 +405,16 @@ export class EssentialChat {
     const f = sessionFill(h);
     // Il pulsante compare solo quando conviene rinnovare.
     return f !== null && f >= SESSION_FULL ? f : null;
+  });
+  /** Claude ha proposto una nuova sessione col messaggio da incollare (lavoro concluso). */
+  protected readonly proposed = computed(
+    () => !!this.project() && !this.fill() && proposesNewSession(this.items()),
+  );
+  /** Testo del pulsante di rinnovo, o null se non va mostrato. */
+  protected readonly refreshLabel = computed(() => {
+    const f = this.fill();
+    if (f !== null) return this.i18n.t('chat.refresh', { pct: this.pct(f) });
+    return this.proposed() ? this.i18n.t('chat.refresh.proposed') : null;
   });
   protected readonly pct = (f: number) => Math.round(f * 100);
   /** Prima riga: la domanda sul progetto o, dopo una nuova sessione, da dove ripartire. */
@@ -574,7 +585,9 @@ export class EssentialChat {
     if (this.target() !== 'continue' || !h || !p || this.sending()) return;
     this.sending.set(true);
     this.error.set(null);
-    this.runs.continue(h.id, p.id, this.i18n.t('chat.refresh.message')).subscribe({
+    // Se claude ha già proposto il messaggio, usa quello; altrimenti lo scrive ora.
+    const message = this.proposed() ? 'chat.refresh.proposedMessage' : 'chat.refresh.message';
+    this.runs.continue(h.id, p.id, this.i18n.t(message)).subscribe({
       next: () => this.sending.set(false),
       error: (e: unknown) => {
         this.sending.set(false);

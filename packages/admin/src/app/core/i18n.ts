@@ -16,6 +16,10 @@ const it = {
     'La sessione è quasi piena: passiamo a una nuova. Scrivi il messaggio di continuazione ' +
     '(stato attuale, cosa resta da fare, file chiave, decisioni prese) e chiama lo strumento ' +
     'new_session passandolo come message. Poi rispondi con una sola riga.',
+  'chat.refresh.proposed': 'Passa alla nuova sessione col messaggio di continuazione proposto',
+  'chat.refresh.proposedMessage':
+    'Passiamo alla nuova sessione: chiama lo strumento new_session passando come message il ' +
+    'messaggio di continuazione che hai appena proposto, così com’è. Poi rispondi con una sola riga.',
   'chat.stop': 'Ferma',
   'chat.placeholder': 'Scrivi… (Invio per mandare, Maiusc+Invio per andare a capo)',
   'chat.closed': 'Chat chiusa: scrivi per iniziarne una nuova',
@@ -735,6 +739,10 @@ const en: Record<I18nKey, string> = {
     "The session is almost full: let's move to a new one. Write the handoff message (current " +
     'state, what is left to do, key files, decisions made) and call the new_session tool ' +
     'passing it as message. Then reply with a single line.',
+  'chat.refresh.proposed': 'Move to a new session with the proposed handoff message',
+  'chat.refresh.proposedMessage':
+    "Let's move to the new session: call the new_session tool passing as message the handoff " +
+    'message you just proposed, as is. Then reply with a single line.',
   'chat.stop': 'Stop',
   'chat.placeholder': 'Write… (Enter to send, Shift+Enter for a new line)',
   'chat.closed': 'Chat closed: write to start a new one',
