@@ -25,6 +25,7 @@ import {
 } from '@jeko/shared';
 import { Attachments } from '../core/attachments';
 import { I18n } from '../core/i18n';
+import { acceptsPhrase, Phrases } from '../core/phrases';
 import { Projects } from '../core/projects';
 import { Realtime } from '../core/realtime';
 import { named, Runs } from '../core/runs';
@@ -265,19 +266,32 @@ const DRAFT_KEY = 'chat';
             }
           </jk-attachment-chips>
         }
-        <textarea
-          #box
-          rows="1"
-          class="block max-h-[40vh] w-full resize-none overflow-y-auto rounded-2xl bg-transparent px-4 py-3 text-base leading-relaxed text-fg outline-none disabled:opacity-60"
-          [attr.aria-label]="i18n.t('chat.input')"
-          [placeholder]="placeholder()"
-          [ngModel]="draft()"
-          (ngModelChange)="draft.set($event)"
-          (input)="fit()"
-          (keydown.enter)="onEnter($event)"
-          (paste)="onPaste($event)"
-          [class.pr-12]="!!fill()"
-        ></textarea>
+        <div class="relative">
+          <!-- Resto di un messaggio frequente, in grigio dopo il testo scritto: Tab lo completa. -->
+          @if (rest(); as r) {
+            <div
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 overflow-hidden px-4 py-3 text-base leading-relaxed break-words whitespace-pre-wrap"
+              [class.pr-12]="!!fill()"
+            >
+              <span class="invisible">{{ draft() }}</span><span class="text-faint">{{ r }}</span>
+            </div>
+          }
+          <textarea
+            #box
+            rows="1"
+            class="block max-h-[40vh] w-full resize-none overflow-y-auto rounded-2xl bg-transparent px-4 py-3 text-base leading-relaxed text-fg outline-none disabled:opacity-60"
+            [attr.aria-label]="i18n.t('chat.input')"
+            [placeholder]="placeholder()"
+            [ngModel]="draft()"
+            (ngModelChange)="draft.set($event)"
+            (input)="fit()"
+            (keydown.enter)="onEnter($event)"
+            (keydown)="onKeydown($event)"
+            (paste)="onPaste($event)"
+            [class.pr-12]="!!fill()"
+          ></textarea>
+        </div>
         <!-- Sessione quasi piena: claude scrive il messaggio di continuazione e ne apre una nuova. -->
         @if (fill(); as f) {
           <button
@@ -304,6 +318,7 @@ export class EssentialChat {
   private readonly runs = inject(Runs);
   private readonly projects = inject(Projects);
   protected readonly attachments = inject(Attachments);
+  private readonly phrases = inject(Phrases);
   protected readonly rt = inject(Realtime);
   protected readonly DRAFT = DRAFT_KEY;
   protected readonly draftUrl = (a: Attachment) => this.attachments.url(a);
@@ -327,6 +342,13 @@ export class EssentialChat {
   /** Dettagli dei task della chat, per id. */
   private readonly details = signal<Record<string, RunDetail>>({});
   protected readonly draft = signal('');
+  /** Testo per cui il suggerimento è stato scartato (Esc): torna cambiando il testo. */
+  private readonly dismissed = signal<string | null>(null);
+  /** Resto del messaggio frequente che comincia come il testo scritto. */
+  protected readonly rest = computed(() => {
+    const d = this.draft();
+    return d === this.dismissed() ? null : this.phrases.suggest(d);
+  });
   protected readonly sending = signal(false);
   protected readonly failed = signal(false);
   protected readonly resetting = signal(false);
@@ -520,6 +542,20 @@ export class EssentialChat {
     el.style.height = `${el.scrollHeight + 2}px`;
   }
 
+  /** Tab (o Freccia destra in fondo) completa col messaggio frequente; Esc lo scarta. */
+  protected onKeydown(e: KeyboardEvent): void {
+    const rest = this.rest();
+    if (!rest) return;
+    if (e.key === 'Escape') {
+      this.dismissed.set(this.draft());
+      return;
+    }
+    if (!acceptsPhrase(e)) return;
+    e.preventDefault();
+    this.draft.set(this.draft() + rest);
+    setTimeout(() => this.fit());
+  }
+
   protected onEnter(e: Event): void {
     const k = e as KeyboardEvent;
     if (k.shiftKey || k.isComposing) return;
@@ -560,6 +596,8 @@ export class EssentialChat {
       this.sending.set(false);
       // Gli allegati sono passati al task: il riquadro riparte vuoto.
       this.attachments.clear(DRAFT_KEY);
+      // Il server ha contato il messaggio: i frequenti si rileggono.
+      this.phrases.load();
       queueMicrotask(() => this.box()?.nativeElement.focus());
     };
     const fail = (e: unknown) => {

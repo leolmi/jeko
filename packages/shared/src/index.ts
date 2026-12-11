@@ -3,6 +3,7 @@ export * from './attachments.js';
 export * from './cleanup.js';
 export * from './knowledge.js';
 export * from './limits.js';
+export * from './phrases.js';
 export * from './protocol.js';
 export * from './sequence.js';
 export * from './validation.js';

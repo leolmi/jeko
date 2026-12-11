@@ -23,6 +23,7 @@ import {
 import { Attachments } from '../core/attachments';
 import { I18n } from '../core/i18n';
 import { Notes } from '../core/notes';
+import { acceptsPhrase, Phrases } from '../core/phrases';
 import { Projects } from '../core/projects';
 import { Realtime } from '../core/realtime';
 import { Runs } from '../core/runs';
@@ -91,36 +92,48 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
           }
         </jk-attachment-chips>
       }
-      <textarea
-        #box
-        class="block min-h-[calc(1lh+0.75rem)] w-full resize-none bg-transparent pt-2.5 pr-32 pl-4 text-sm leading-relaxed outline-none [field-sizing:content]"
-        [attr.aria-label]="i18n.t('composer.request')"
-        [placeholder]="
-          !project()
-            ? i18n.t('ws.empty')
-            : followUp()?.paused
-              ? i18n.t('composer.paused.placeholder', { target: followUp()!.paused! })
-              : i18n.t(
-                  followUp()
-                    ? 'composer.continue.placeholder'
-                    : working()?.limited
-                      ? 'composer.limited.placeholder'
-                      : working()
-                        ? 'composer.queue.placeholder'
-                        : fork()
-                          ? 'composer.fork.placeholder'
-                          : closed()
-                            ? 'composer.closed.placeholder'
-                            : 'composer.placeholder',
-                  { name: project()!.name }
-                )
-        "
-        [disabled]="!project()?.path || !!followUp()?.paused"
-        [value]="draft()"
-        (input)="setDraft($any($event.target).value)"
-        (keydown.enter)="onEnter($any($event))"
-        (paste)="onPaste($event)"
-      ></textarea>
+      <div class="relative">
+        <!-- Resto di un messaggio frequente, in grigio dopo il testo scritto: Tab lo completa. -->
+        @if (rest(); as r) {
+          <div
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-0 overflow-hidden pt-2.5 pr-32 pl-4 text-sm leading-relaxed break-words whitespace-pre-wrap"
+          >
+            <span class="invisible">{{ draft() }}</span><span class="text-faint">{{ r }}</span>
+          </div>
+        }
+        <textarea
+          #box
+          class="block min-h-[calc(1lh+0.75rem)] w-full resize-none bg-transparent pt-2.5 pr-32 pl-4 text-sm leading-relaxed outline-none [field-sizing:content]"
+          [attr.aria-label]="i18n.t('composer.request')"
+          [placeholder]="
+            !project()
+              ? i18n.t('ws.empty')
+              : followUp()?.paused
+                ? i18n.t('composer.paused.placeholder', { target: followUp()!.paused! })
+                : i18n.t(
+                    followUp()
+                      ? 'composer.continue.placeholder'
+                      : working()?.limited
+                        ? 'composer.limited.placeholder'
+                        : working()
+                          ? 'composer.queue.placeholder'
+                          : fork()
+                            ? 'composer.fork.placeholder'
+                            : closed()
+                              ? 'composer.closed.placeholder'
+                              : 'composer.placeholder',
+                    { name: project()!.name }
+                  )
+          "
+          [disabled]="!project()?.path || !!followUp()?.paused"
+          [value]="draft()"
+          (input)="setDraft($any($event.target).value)"
+          (keydown.enter)="onEnter($any($event))"
+          (keydown)="onKeydown($event)"
+          (paste)="onPaste($event)"
+        ></textarea>
+      </div>
       <div class="flex flex-wrap items-center gap-3 px-3 pt-1 pb-1.5">
         <!-- Continuando un task, modalità, workflow e modello sono quelli del task: si vedono soltanto. -->
         <jk-segmented
@@ -167,6 +180,8 @@ export const MODES: RunMode[] = ['headless', 'checkpoint', 'interactive'];
             <span class="text-red-600 dark:text-red-400">{{ i18n.t('composer.error') }}</span>
           } @else if (attachError()) {
             <span class="text-red-600 dark:text-red-400">{{ attachError() }}</span>
+          } @else if (rest()) {
+            {{ i18n.t('phrases.accept') }}
           } @else if (!rt.runner().connected) {
             {{ i18n.t('composer.queued') }}
           } @else if (working()?.limited; as at) {
@@ -212,12 +227,20 @@ export class TaskComposer {
   private readonly notes = inject(Notes);
   private readonly router = inject(Router);
   private readonly attachments = inject(Attachments);
+  private readonly phrases = inject(Phrases);
   protected readonly draftUrl = (a: Attachment) => this.attachments.url(a);
 
   protected readonly project = this.projects.active;
   protected readonly draft = computed(() => {
     const p = this.project();
     return (p && this.projects.drafts()[p.id]) ?? '';
+  });
+  /** Testo per cui il suggerimento è stato scartato (Esc): torna cambiando il testo. */
+  private readonly dismissed = signal<string | null>(null);
+  /** Resto del messaggio frequente che comincia come il testo scritto. */
+  protected readonly rest = computed(() => {
+    const d = this.draft();
+    return d === this.dismissed() ? null : this.phrases.suggest(d);
   });
   /** Il progetto ha già un task attivo: il nuovo andrà in coda. */
   protected readonly busy = computed(() => (this.project()?.open.length ?? 0) > 0);
@@ -468,6 +491,19 @@ export class TaskComposer {
       );
   }
 
+  /** Tab (o Freccia destra in fondo) completa col messaggio frequente; Esc lo scarta. */
+  protected onKeydown(e: KeyboardEvent): void {
+    const rest = this.rest();
+    if (!rest) return;
+    if (e.key === 'Escape') {
+      this.dismissed.set(this.draft());
+      return;
+    }
+    if (!acceptsPhrase(e)) return;
+    e.preventDefault();
+    this.setDraft(this.draft() + rest);
+  }
+
   /** Invio manda il messaggio; Ctrl+Invio (o Maiusc+Invio) va a capo. */
   protected onEnter(e: KeyboardEvent): void {
     if (e.isComposing || e.altKey || e.metaKey) return;
@@ -492,6 +528,8 @@ export class TaskComposer {
     const done = () => {
       this.sending.set(false);
       this.projects.setDraft(p.id, '');
+      // Il server ha contato il messaggio: i frequenti si rileggono.
+      this.phrases.load();
       // Gli allegati sono passati al task: la chat riparte vuota.
       this.attachments.clear(p.id);
     };

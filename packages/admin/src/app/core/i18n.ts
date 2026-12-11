@@ -11,8 +11,7 @@ const it = {
   'nav.chat': 'Chat',
   'chat.start': 'Con quale progetto vuoi iniziare a lavorare?',
   'chat.fresh': 'Nuova sessione su {name}: da dove ripartiamo?',
-  'chat.refresh':
-    'Sessione al {pct}%: passa a una nuova sessione col messaggio di continuazione',
+  'chat.refresh': 'Sessione al {pct}%: passa a una nuova sessione col messaggio di continuazione',
   'chat.refresh.message':
     'La sessione è quasi piena: passiamo a una nuova. Scrivi il messaggio di continuazione ' +
     '(stato attuale, cosa resta da fare, file chiave, decisioni prese) e chiama lo strumento ' +
@@ -314,6 +313,18 @@ const it = {
   'composer.mode.interactive.hint': 'Come checkpoint, e rivedi ogni passo dell’agente',
   'composer.send': 'Avvia',
   'composer.shortcut': 'Invio per inviare, Ctrl+Invio per andare a capo',
+  'phrases.accept': 'Tab per completare, Esc per ignorare',
+  'phrases.title': 'Messaggi frequenti',
+  'phrases.hint':
+    'Scrivendo in chat, il resto di un messaggio già usato compare in grigio: Tab lo completa. Valgono i messaggi brevi inviati almeno 2 volte e quelli fissati.',
+  'phrases.placeholder': 'Messaggio da fissare, es. fai i test',
+  'phrases.add': 'Fissa',
+  'phrases.pin': 'Fissa: suggerito sempre, non scade',
+  'phrases.unpin': 'Non fissare più',
+  'phrases.delete': 'Togli',
+  'phrases.uses': '{n} usi',
+  'phrases.empty': 'Nessun messaggio frequente, per ora.',
+  'phrases.error': 'Salvataggio non riuscito.',
   'composer.queued': 'Il runner non è collegato: la richiesta resta in coda.',
   'composer.error': 'Non è stato possibile avviare la richiesta.',
   'composer.placeholder': 'Cosa facciamo su {name}?',
@@ -1016,6 +1027,18 @@ const en: Record<I18nKey, string> = {
   'composer.mode.interactive.hint': 'Like checkpoint, and you review every agent step',
   'composer.send': 'Start',
   'composer.shortcut': 'Enter to send, Ctrl+Enter for a new line',
+  'phrases.accept': 'Tab to complete, Esc to dismiss',
+  'phrases.title': 'Frequent messages',
+  'phrases.hint':
+    'While typing in the chat, the rest of a message you already used shows in grey: Tab completes it. Short messages sent at least twice count, plus pinned ones.',
+  'phrases.placeholder': 'Message to pin, e.g. run the tests',
+  'phrases.add': 'Pin',
+  'phrases.pin': 'Pin: always suggested, never expires',
+  'phrases.unpin': 'Unpin',
+  'phrases.delete': 'Remove',
+  'phrases.uses': '{n} uses',
+  'phrases.empty': 'No frequent messages yet.',
+  'phrases.error': 'Could not save.',
   'composer.queued': 'The runner is not connected: the request stays queued.',
   'composer.error': 'Could not start the request.',
   'composer.placeholder': 'What are we doing on {name}?',

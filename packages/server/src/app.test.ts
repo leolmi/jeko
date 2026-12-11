@@ -86,6 +86,48 @@ describe('server', () => {
     expect((await app.inject('/api/notes')).json()).toHaveLength(1);
   });
 
+  it('conta i messaggi brevi inviati e li fa fissare o togliere', async () => {
+    const start = (request: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/runs',
+        payload: { request, mode: 'headless', cwd: 'C:/dev/x', direct: true },
+      });
+    await start('Fai i test.');
+    await start('fai  i test');
+    await start('una richiesta\nsu più righe');
+    const list = async () =>
+      (await app.inject('/api/phrases')).json() as {
+        id: string;
+        text: string;
+        uses: number;
+        pinned?: boolean;
+      }[];
+    // Le varianti sono la stessa voce, con l'ultima forma; le righe multiple non contano.
+    expect(await list()).toMatchObject([{ text: 'fai  i test', uses: 2 }]);
+
+    const pinned = await app.inject({
+      method: 'POST',
+      url: '/api/phrases',
+      payload: { text: 'rilascia' },
+    });
+    expect(pinned.statusCode).toBe(201);
+    expect(pinned.json()).toMatchObject({ text: 'rilascia', uses: 0, pinned: true });
+    expect((await list())[0]?.text).toBe('rilascia');
+
+    const { id } = pinned.json() as { id: string };
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/api/phrases/${id}`,
+      payload: { pinned: false },
+    });
+    expect(patched.json()).not.toHaveProperty('pinned');
+    expect((await app.inject({ method: 'DELETE', url: `/api/phrases/${id}` })).statusCode).toBe(
+      204,
+    );
+    expect((await list()).map((p) => p.text)).toEqual(['fai  i test']);
+  });
+
   it('salva i preferiti nel loro ordine', async () => {
     const add = async (name: string) =>
       (

@@ -19,6 +19,7 @@ import {
 } from '@jeko/shared';
 import { Type } from '@sinclair/typebox';
 import type { AttachmentStore } from '../attachments/store.js';
+import type { PhraseStore } from '../phrases/store.js';
 import type { ProjectStore } from '../projects/store.js';
 import type { RunnerHub } from '../runs/hub.js';
 import type { RunStore } from '../runs/store.js';
@@ -38,7 +39,8 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
   hub: RunnerHub;
   attachments: AttachmentStore;
   settings: UserSettingsStore;
-}> = async (app, { runs, workflows, projects, hub, attachments, settings }) => {
+  phrases: PhraseStore;
+}> = async (app, { runs, workflows, projects, hub, attachments, settings, phrases }) => {
   /** Le copie passano nella cartella del task, che le tiene (e le cancella) con sé. */
   const adopt = (runId: string, list: Attachment[]) =>
     attachments.move(list, runs.attachmentsDir(runId));
@@ -69,6 +71,8 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
       const { version, direct, agent: choice, from, attachments: sent, chat, ...body } = req.body;
       const files = attachments.resolve(sent ?? []);
       if (!files) return reply.code(400).send({ message: 'Allegato non trovato' });
+      // Messaggio frequente? Conta un uso (anche se il task poi non parte: l'ha scritto).
+      phrases.use(body.request);
       // Chat essenziale: task diretto nella cartella dei progetti, con la guida e l'elenco.
       if (chat) {
         const dir = (await settings.get()).projectsDir;
@@ -152,6 +156,7 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
       const outcome = await hub.answer(req.params.id, req.params.promptId, answer);
       switch (outcome) {
         case 'ok':
+          if (answer.kind === 'ask') phrases.use(answer.value);
           return reply.code(204).send();
         case 'not-found':
           return reply.callNotFound();
@@ -196,6 +201,7 @@ export const runRoutes: FastifyPluginAsyncTypebox<{
       switch (outcome) {
         case 'queued':
         case 'sent':
+          phrases.use(req.body.value);
           return { sent: outcome === 'sent' };
         case 'not-found':
           return reply.callNotFound();

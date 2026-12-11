@@ -8,6 +8,7 @@ import { AgentSettings } from './agent-settings';
 import { CleanupSettings } from './cleanup-settings';
 import { FormatSettings } from './format-settings';
 import { LimitsSettings } from './limits-settings';
+import { PhraseSettings } from './phrase-settings';
 import { RemoteSettings } from './remote-settings';
 import { SessionSettings } from './session-settings';
 
@@ -19,6 +20,7 @@ import { SessionSettings } from './session-settings';
     AgentSettings,
     SessionSettings,
     LimitsSettings,
+    PhraseSettings,
     FormatSettings,
     RemoteSettings,
     CleanupSettings,
@@ -35,6 +37,8 @@ import { SessionSettings } from './session-settings';
       <jk-agent-settings class="mt-8" />
 
       <jk-session-settings class="mt-4" />
+
+      <jk-phrase-settings class="mt-4" />
 
       <jk-limits-settings class="mt-4" />
 

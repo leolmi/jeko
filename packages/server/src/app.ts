@@ -7,6 +7,7 @@ import { folderKey, HealthSchema } from '@jeko/shared';
 import { AttachmentStore } from './attachments/store.js';
 import { SettingsFile } from './data/files.js';
 import { NoteStore } from './notes/store.js';
+import { PhraseStore } from './phrases/store.js';
 import { ProjectStore } from './projects/store.js';
 import { TemplateStore, type TemplateFile } from './projects/templates.js';
 import { Cleanup } from './cleanup/cleanup.js';
@@ -14,6 +15,7 @@ import { appRoutes, type AppControl } from './routes/app.js';
 import { cleanupRoutes } from './routes/cleanup.js';
 import { attachmentRoutes } from './routes/attachments.js';
 import { noteRoutes } from './routes/notes.js';
+import { phraseRoutes } from './routes/phrases.js';
 import { projectRoutes } from './routes/projects.js';
 import { remoteRoutes } from './routes/remote.js';
 import { runRoutes } from './routes/runs.js';
@@ -89,6 +91,7 @@ export async function buildApp({
   const settings = new UserSettingsStore(settingsFile);
   const projects = new ProjectStore(dataDir);
   const notes = new NoteStore(dataDir);
+  const phrases = new PhraseStore(dataDir);
   const templates = new TemplateStore(dataDir, settingsFile);
   if (seed) {
     await workflows.seed(seed.workflows);
@@ -120,13 +123,22 @@ export async function buildApp({
 
   await app.register(projectRoutes, { projects, workflows, hub, notes });
   await app.register(noteRoutes, { notes, projects });
+  await app.register(phraseRoutes, { phrases });
   await app.register(templateRoutes, { templates, runs, hub });
   await app.register(workflowRoutes, { workflows, projects, hub });
   const attachments = new AttachmentStore(dataDir);
   // Copie di bozze mai inviate, abbandonate da tempo: via all'avvio.
   const pruned = attachments.prune();
   if (pruned) app.log.info(`allegati abbandonati tolti: ${pruned}`);
-  await app.register(runRoutes, { runs, workflows, projects, hub, attachments, settings });
+  await app.register(runRoutes, {
+    runs,
+    workflows,
+    projects,
+    hub,
+    attachments,
+    settings,
+    phrases,
+  });
   await app.register(statsRoutes, { runs, projects });
   const sequencer = new Sequencer({
     dataDir,
