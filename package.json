@@ -1,6 +1,6 @@
 {
   "name": "jeko",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "private": true,
   "description": "Jeko: tool di SDLC locale e personale",
   "type": "module",
