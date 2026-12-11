@@ -19,6 +19,7 @@ import {
   type ProcessRequest,
   type ProjectRequest,
   type ProjectResponse,
+  type RenewRequest,
   type UpdateRequest,
   type UpdateResponse,
 } from './protocol.js';
@@ -31,8 +32,8 @@ export interface ChatTools {
   openProject: ProjectOpener;
   /** Controlla gli aggiornamenti di Jeko ed eventualmente li installa. */
   update: (req: UpdateRequest) => Promise<UpdateResponse>;
-  /** Nuova sessione nello stesso progetto: la chat riparte da un task vuoto. */
-  newSession: () => Promise<ProjectResponse>;
+  /** Nuova sessione nello stesso progetto: la chat riparte da un task vuoto o dal messaggio. */
+  newSession: (req: RenewRequest) => Promise<ProjectResponse>;
   /** Apre la cartella del task con un terminale o un IDE del PC (o li elenca). */
   openWith: (req: OpenWithRequest) => Promise<OpenWithResponse>;
 }
@@ -95,6 +96,15 @@ function isProjectRequest(v: unknown): v is ProjectRequest {
     r.request.trim().length > 0 &&
     (r.name === undefined || typeof r.name === 'string') &&
     (r.workflow === undefined || typeof r.workflow === 'string')
+  );
+}
+
+function isRenewRequest(v: unknown): v is RenewRequest {
+  const r = v as Partial<RenewRequest> | null;
+  return (
+    typeof r === 'object' &&
+    r !== null &&
+    (r.message === undefined || typeof r.message === 'string')
   );
 }
 
@@ -187,9 +197,10 @@ export class ApprovalEndpoint {
           );
         }
         if (req.url === RENEW_PATH) {
+          if (!isRenewRequest(body)) return reply(400);
           if (!turn) return reply(401);
           if (!turn.chat) return reply(501, { error: 'Disponibile solo nella chat' });
-          return void turn.chat.newSession().then(
+          return void turn.chat.newSession(body).then(
             (r) => reply(200, r),
             (e: unknown) => reply(500, { error: e instanceof Error ? e.message : String(e) }),
           );

@@ -1,5 +1,5 @@
 import { DIRECT_FOLLOW_UP, type RunDetail, type RunSummary } from '@jeko/shared';
-import { chatChain, essentialItems, pendingPrompt } from './essential-items';
+import { chatChain, essentialItems, pendingPrompt, sessionFill } from './essential-items';
 
 const T = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 const ID = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
@@ -105,6 +105,11 @@ describe('essentialItems', () => {
     });
   });
 
+  it('in una nuova sessione il messaggio di continuazione resta un messaggio', () => {
+    const items = essentialItems(detail({ parent: ID(5), blank: true }), 'jeko');
+    expect(items[0]).toMatchObject({ kind: 'user', text: 'jeko' });
+  });
+
   it('mostra l’errore di un task fallito', () => {
     const run = detail({ status: 'failed' });
     run.events.push({
@@ -113,6 +118,46 @@ describe('essentialItems', () => {
       event: { runId: ID(1), type: 'run.finished', status: 'failed', error: 'rotto' },
     });
     expect(essentialItems(run, 'jeko').at(-1)).toMatchObject({ kind: 'error', text: 'rotto' });
+  });
+});
+
+describe('sessionFill', () => {
+  const finished = (seq: number, used: number) => ({
+    seq,
+    at: T(seq),
+    event: {
+      runId: ID(1),
+      type: 'step.finished' as const,
+      stepId: 'diretto',
+      ok: true,
+      output: 'Ok',
+      context: { used, window: 1000 },
+    },
+  });
+
+  it('senza dati non si sa', () => {
+    expect(sessionFill(detail())).toBeNull();
+    expect(sessionFill(undefined)).toBeNull();
+  });
+
+  it('vale l’ultimo turno che lo riporta', () => {
+    const run = detail();
+    run.events.push(finished(4, 300), finished(5, 750));
+    expect(sessionFill(run)).toBe(0.75);
+  });
+
+  it('dopo una nuova sessione nello stesso task si riparte da zero', () => {
+    const run = detail();
+    run.events.push(finished(4, 900), {
+      seq: 5,
+      at: T(5),
+      event: {
+        runId: ID(1),
+        type: 'state',
+        state: { stepIndex: 1, values: {}, retries: {}, steps: {}, renewed: true },
+      },
+    });
+    expect(sessionFill(run)).toBeNull();
   });
 });
 

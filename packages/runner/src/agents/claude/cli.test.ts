@@ -156,6 +156,37 @@ describe('claude', () => {
     });
   });
 
+  it("ricava quanto è piena la sessione dall'ultima risposta del filo principale", () => {
+    const assistant = (usage: Record<string, number>, parent: string | null = null) =>
+      JSON.stringify({
+        type: 'assistant',
+        parent_tool_use_id: parent,
+        message: { model: 'claude-opus-5-5', content: [], usage },
+      });
+    const lines = [
+      assistant({ input_tokens: 2, cache_read_input_tokens: 1000, output_tokens: 10 }),
+      assistant({
+        input_tokens: 5,
+        cache_read_input_tokens: 50_000,
+        cache_creation_input_tokens: 2000,
+        output_tokens: 100,
+      }),
+      // Subagent: la sua sessione è un'altra.
+      assistant({ input_tokens: 1, cache_read_input_tokens: 900_000 }, 'toolu_1'),
+      JSON.stringify({
+        type: 'result',
+        result: 'fatto',
+        modelUsage: {
+          'claude-haiku-5-5': { contextWindow: 200_000 },
+          'claude-opus-5-5': { contextWindow: 1_000_000 },
+        },
+      }),
+    ];
+    expect(parseStream(lines.join('\n'))?.context).toEqual({ used: 52_105, window: 1_000_000 });
+    // Senza la finestra del modello non si sa.
+    expect(parseStream(`${lines[0]}\n{"type":"result","result":"x"}`)?.context).toBeUndefined();
+  });
+
   it("ricava l'attività dai messaggi assistant", () => {
     const line = JSON.stringify({
       type: 'assistant',

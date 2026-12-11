@@ -46,6 +46,13 @@ export function addUsage(a: AgentUsage | undefined, b: AgentUsage): AgentUsage {
 export const totalTokens = (u: AgentUsage) =>
   u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
 
+/** Contesto della sessione a fine turno: token occupati e finestra del modello. */
+export const ContextFillSchema = Type.Object({
+  used: Type.Number({ minimum: 0 }),
+  window: Type.Number({ exclusiveMinimum: 0 }),
+});
+export type ContextFill = Static<typeof ContextFillSchema>;
+
 export const StepResultSchema = Type.Object({ ok: Type.Boolean(), output: Type.String() });
 export type StepResult = Static<typeof StepResultSchema>;
 
@@ -102,6 +109,8 @@ export const RunEventSchema = Type.Union([
     usage: Type.Optional(AgentUsageSchema),
     /** Passi agent senza modello scelto: quello predefinito di claude (dall'`init`). */
     defaultModel: Type.Optional(Type.String()),
+    /** Passi agent: quanto è piena la sessione dopo l'ultimo turno, se l'agente lo dice. */
+    context: Type.Optional(ContextFillSchema),
   }),
   Type.Object({
     ...runId,

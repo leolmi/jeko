@@ -683,9 +683,9 @@ export class RunnerHub {
   }
 
   /**
-   * Chat essenziale: nuova sessione chiesta dall'utente. Si apre un task diretto vuoto nello
-   * stesso progetto, che aspetta il primo messaggio; questo si chiude a fine turno e la chat
-   * riparte da quello.
+   * Chat essenziale: nuova sessione chiesta dall'utente. Si apre un task diretto nello stesso
+   * progetto, che aspetta il primo messaggio o parte dal messaggio di continuazione; questo si
+   * chiude a fine turno e la chat riparte da quello.
    */
   private async onChatRenew(msg: Extract<RunnerToServer, { type: 'chat.renew' }>) {
     const reply = (r: { runId?: string; project?: string; queued?: boolean; error?: string }) =>
@@ -702,7 +702,7 @@ export class RunnerHub {
       workflow: definition.name,
       version: definition.version,
       definition,
-      request: '',
+      request: msg.message?.trim() ?? '',
       blank: true,
       mode: run.mode,
       cwd: project.path,

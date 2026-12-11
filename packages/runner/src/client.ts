@@ -31,6 +31,7 @@ import type { ChatTools } from './permissions/endpoint.js';
 import type {
   ProjectRequest,
   ProjectResponse,
+  RenewRequest,
   UpdateRequest,
   UpdateResponse,
 } from './permissions/protocol.js';
@@ -572,12 +573,17 @@ export class RunnerClient {
     }));
   }
 
-  /** Chat essenziale: il server apre una nuova sessione vuota nello stesso progetto. */
-  private renewChat(runId: string): Promise<ProjectResponse> {
+  /**
+   * Chat essenziale: il server apre una nuova sessione nello stesso progetto, vuota o che parte
+   * dal messaggio di continuazione.
+   */
+  private renewChat(runId: string, req: RenewRequest): Promise<ProjectResponse> {
+    const message = req.message?.trim().slice(0, 20_000);
     return this.askServer(CHAT_OPEN_TIMEOUT_MS, (requestId) => ({
       type: 'chat.renew',
       requestId,
       runId,
+      ...(message && { message }),
     }));
   }
 
@@ -640,7 +646,7 @@ export class RunnerClient {
         chat: {
           openProject: (req) => this.openProject(start.runId, req),
           update: (req) => this.updateApp(start.runId, req),
-          newSession: () => this.renewChat(start.runId),
+          newSession: (req) => this.renewChat(start.runId, req),
           openWith: (req) => {
             if (!this.opts.openers)
               return Promise.reject(new Error('Nessun programma disponibile su questo sistema'));

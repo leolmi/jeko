@@ -10,6 +10,7 @@ import {
   addUsage,
   type AgentChoice,
   type AgentUsage,
+  type ContextFill,
   type Effort,
   type Functions,
   type GateLevel,
@@ -90,6 +91,8 @@ export interface AgentResult {
   usage?: AgentUsage;
   /** Modello con cui il turno è girato, se claude lo riporta. */
   model?: string;
+  /** Quanto è piena la sessione a fine turno, se claude lo riporta. */
+  context?: ContextFill;
 }
 
 export interface ExecResult {
@@ -413,7 +416,7 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
         state.usage = addUsage(state.usage, res.usage);
       }
       // Senza modello scelto, quello del turno è il predefinito di claude in quella cartella.
-      record(step.id, res.ok, res.output, usage, model ? undefined : res.model);
+      record(step.id, res.ok, res.output, usage, model ? undefined : res.model, res.context);
       // Task diretto: il turno fallito (es. limite d'uso) non chiude il task, che aspetta il
       // messaggio seguente nella stessa sessione. Annullato: l'attesa si interrompe da sé.
       if (!res.ok && wf.name === DIRECT_WORKFLOW && !opts.signal?.aborted) return;
@@ -531,6 +534,7 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
     output: string,
     usage?: AgentUsage,
     defaultModel?: string,
+    context?: ContextFill,
   ): void {
     state.steps[stepId] = { ok, output };
     emit({
@@ -540,6 +544,7 @@ export async function runWorkflow(opts: RunOptions, host: Host): Promise<RunOutc
       output,
       ...(usage && { usage }),
       ...(defaultModel && { defaultModel }),
+      ...(context && { context }),
     });
   }
 }

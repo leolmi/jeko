@@ -55,6 +55,12 @@ export interface ProjectResponse {
   queued: boolean;
 }
 
+/** Chat essenziale: nuova sessione (strumento `new_session`). */
+export interface RenewRequest {
+  /** Messaggio di continuazione: primo messaggio della nuova sessione, che parte subito. */
+  message?: string;
+}
+
 /** Chat essenziale: aggiornamento di Jeko (strumenti `check_update` e `install_update`). */
 export interface UpdateRequest {
   /** Installa la nuova versione, se c'è; Jeko si riavvia a fine turno. */

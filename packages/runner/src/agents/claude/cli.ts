@@ -148,6 +148,8 @@ const isNotificationResult = (msg: Record<string, unknown>) =>
 export function parseStream(text: string): TurnOutput | null {
   let result: TurnOutput | null = null;
   let model: string | undefined;
+  /** Ultima risposta del filo principale (non dei subagent): token e modello. */
+  let last: { used: number; model: string | undefined } | undefined;
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     let msg: Record<string, unknown>;
@@ -158,16 +160,48 @@ export function parseStream(text: string): TurnOutput | null {
     }
     if (msg.type === 'system' && msg['subtype'] === 'init' && typeof msg['model'] === 'string')
       model = msg['model'];
+    if (msg.type === 'assistant' && !msg['parent_tool_use_id']) {
+      const m = (msg['message'] ?? {}) as Record<string, unknown>;
+      const u = m['usage'];
+      if (u && typeof u === 'object') {
+        const t = u as Record<string, unknown>;
+        last = {
+          used:
+            num(t['input_tokens']) +
+            num(t['cache_read_input_tokens']) +
+            num(t['cache_creation_input_tokens']) +
+            num(t['output_tokens']),
+          model: typeof m['model'] === 'string' ? m['model'] : undefined,
+        };
+      }
+    }
     if (msg.type !== 'result' || isNotificationResult(msg)) continue;
     const usage = parseUsage(msg);
+    const window = last && contextWindow(msg['modelUsage'], last.model ?? model);
     result = {
       ok: msg['is_error'] !== true,
       output: typeof msg['result'] === 'string' ? msg['result'] : '',
       ...(typeof msg['session_id'] === 'string' && { sessionId: msg['session_id'] }),
       ...(usage && { usage }),
+      ...(last && window && { context: { used: last.used, window } }),
     };
   }
   return result && model ? { ...result, model } : result;
+}
+
+/**
+ * Finestra di contesto del modello dal `modelUsage` del risultato: quella del modello indicato
+ * o, se non c'è, la più grande riportata; undefined se manca.
+ */
+function contextWindow(usage: unknown, model: string | undefined): number | undefined {
+  if (!usage || typeof usage !== 'object') return undefined;
+  const entries = Object.entries(usage as Record<string, unknown>).flatMap(([name, v]) => {
+    const w = (v as Record<string, unknown> | null)?.['contextWindow'];
+    return typeof w === 'number' && w > 0 ? [{ name, w }] : [];
+  });
+  const own = model && entries.find((e) => e.name === model || e.name.startsWith(model));
+  if (own) return own.w;
+  return entries.length ? Math.max(...entries.map((e) => e.w)) : undefined;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);

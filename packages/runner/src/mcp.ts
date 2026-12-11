@@ -59,8 +59,9 @@ const OPEN_PROJECT_DESCRIPTION =
 const NEW_SESSION_DESCRIPTION =
   "Chat essenziale di Jeko: nuova sessione sullo stesso progetto. Usalo quando l'utente chiede " +
   'di passare a una nuova sessione (anche a parole, es. «nuova sessione», «ripartiamo da ' +
-  'zero»). Jeko azzera la chat e apre un task vuoto nella cartella del progetto, che aspetta il ' +
-  "messaggio dell'utente; questa sessione si chiude a fine turno. Dopo rispondi con una sola riga.";
+  'zero»). Jeko azzera la chat e apre un task nella cartella del progetto: senza `message` ' +
+  "aspetta il messaggio dell'utente, con `message` parte subito da quello. Questa sessione si " +
+  'chiude a fine turno. Dopo rispondi con una sola riga.';
 
 const OPEN_WITH_DESCRIPTION =
   'Chat essenziale di Jeko: apre sul PC la cartella del progetto di questo task con un ' +
@@ -214,10 +215,21 @@ export function createMcpServer(
   if (opts.chat)
     server.registerTool(
       NEW_SESSION_TOOL_NAME,
-      { description: NEW_SESSION_DESCRIPTION, inputSchema: {} },
-      async () => {
+      {
+        description: NEW_SESSION_DESCRIPTION,
+        inputSchema: {
+          message: z
+            .string()
+            .optional()
+            .describe(
+              'Messaggio di continuazione (stato, cosa resta da fare, file chiave): la nuova ' +
+                'sessione parte da qui e non vede questa chat',
+            ),
+        },
+      },
+      async ({ message }) => {
         try {
-          const r = await requestRenew(approval);
+          const r = await requestRenew(approval, message?.trim() ? { message } : {});
           const text =
             `Nuova sessione aperta sul progetto ${r.project}: la chat riparte da lì, questa ` +
             'sessione si chiude.' +

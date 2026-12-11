@@ -280,13 +280,15 @@ export const RunnerToServerSchema = Type.Union([
   }),
   /**
    * Chat essenziale: l'utente chiede una nuova sessione (strumento `new_session`). Il server apre
-   * un task vuoto nello stesso progetto, che aspetta il primo messaggio; questo si chiude a fine
-   * turno. Risposta: `chat.opened`.
+   * un task nello stesso progetto, che aspetta il primo messaggio o parte da `message`; questo si
+   * chiude a fine turno. Risposta: `chat.opened`.
    */
   Type.Object({
     type: Type.Literal('chat.renew'),
     requestId: Type.String({ minLength: 1 }),
     runId: Type.String({ minLength: 1 }),
+    /** Messaggio di continuazione scritto da claude: primo messaggio della nuova sessione. */
+    message: Type.Optional(Type.String({ minLength: 1, maxLength: 20_000 })),
   }),
   /**
    * Chat essenziale: controlla se c'è una nuova versione di Jeko e, con `install`, la installa;

@@ -82,8 +82,14 @@ describe('percorso delle run', () => {
       'secondo',
       'terzo',
     ]);
-    // Nuova sessione: la richiesta è il primo messaggio.
-    expect(turnTexts({ workflow: 'diretto', request: 'secondo', blank: true, prompts })).toEqual([
+    // Nuova sessione: il primo messaggio arriva coi seguiti...
+    expect(turnTexts({ workflow: 'diretto', request: '', blank: true, prompts })).toEqual([
+      'secondo',
+      'terzo',
+    ]);
+    // ...o è il messaggio di continuazione, da cui parte.
+    expect(turnTexts({ workflow: 'diretto', request: 'stato', blank: true, prompts })).toEqual([
+      'stato',
       'secondo',
       'terzo',
     ]);
@@ -113,6 +119,9 @@ describe('percorso delle run', () => {
     expect(sessionBreaks({ workflow: 'diretto', blank: true, prompts: [renew, ask('1')] })).toEqual(
       [],
     );
+    // Partita dal messaggio di continuazione: quello è il primo turno.
+    const handoff = { workflow: 'diretto', request: 'stato', blank: true };
+    expect(sessionBreaks({ ...handoff, prompts: [renew, ask('1')] })).toEqual([1]);
     expect(sessionBreaks({ workflow: 'demo', prompts })).toEqual([]);
   });
 });

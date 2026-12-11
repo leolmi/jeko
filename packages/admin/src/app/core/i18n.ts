@@ -11,6 +11,12 @@ const it = {
   'nav.chat': 'Chat',
   'chat.start': 'Con quale progetto vuoi iniziare a lavorare?',
   'chat.fresh': 'Nuova sessione su {name}: da dove ripartiamo?',
+  'chat.refresh':
+    'Sessione al {pct}%: passa a una nuova sessione col messaggio di continuazione',
+  'chat.refresh.message':
+    'La sessione è quasi piena: passiamo a una nuova. Scrivi il messaggio di continuazione ' +
+    '(stato attuale, cosa resta da fare, file chiave, decisioni prese) e chiama lo strumento ' +
+    'new_session passandolo come message. Poi rispondi con una sola riga.',
   'chat.stop': 'Ferma',
   'chat.placeholder': 'Scrivi… (Invio per mandare, Maiusc+Invio per andare a capo)',
   'chat.closed': 'Chat chiusa: scrivi per iniziarne una nuova',
@@ -713,6 +719,11 @@ const en: Record<I18nKey, string> = {
   'nav.chat': 'Chat',
   'chat.start': 'Which project do you want to start working on?',
   'chat.fresh': 'New session on {name}: where do we pick up?',
+  'chat.refresh': 'Session at {pct}%: move to a new session with a handoff message',
+  'chat.refresh.message':
+    "The session is almost full: let's move to a new one. Write the handoff message (current " +
+    'state, what is left to do, key files, decisions made) and call the new_session tool ' +
+    'passing it as message. Then reply with a single line.',
   'chat.stop': 'Stop',
   'chat.placeholder': 'Write… (Enter to send, Shift+Enter for a new line)',
   'chat.closed': 'Chat closed: write to start a new one',

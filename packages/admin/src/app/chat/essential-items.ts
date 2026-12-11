@@ -45,7 +45,7 @@ function fullChain(rootId: string | null, runs: RunSummary[]): RunSummary[] {
 /**
  * Solo l'essenziale di un task: i messaggi dell'utente, le risposte di claude, le domande e gli
  * errori. La richiesta di un task nato da un passaggio l'ha scritta claude: diventa il cambio
- * di progetto.
+ * di progetto (in una nuova sessione è il messaggio di continuazione: si vede come messaggio).
  */
 export function essentialItems(run: RunDetail, project: string): EssentialItem[] {
   const out: EssentialItem[] = [];
@@ -53,7 +53,7 @@ export function essentialItems(run: RunDetail, project: string): EssentialItem[]
   for (const item of buildTimeline(run)) {
     switch (item.kind) {
       case 'request':
-        if (item.key === 'request' && run.parent)
+        if (item.key === 'request' && run.parent && !run.blank)
           out.push({ kind: 'switch', key: k(item.key), runId: run.id, project });
         else
           out.push({
@@ -80,6 +80,24 @@ export function essentialItems(run: RunDetail, project: string): EssentialItem[]
     }
   }
   return out;
+}
+
+/** Da qui in su si propone di rinnovare la sessione. */
+export const SESSION_FULL = 0.7;
+
+/**
+ * Quanto è piena la sessione di claude del task (0–1), dall'ultimo turno che lo riporta; null
+ * se non si sa o se dopo l'utente ha rinnovato la sessione nello stesso task.
+ */
+export function sessionFill(run: RunDetail | undefined): number | null {
+  if (!run) return null;
+  for (let i = run.events.length - 1; i >= 0; i--) {
+    const e = run.events[i]!.event;
+    if (e.type === 'state' && e.state.renewed && !e.state.sessionId) return null;
+    if (e.type === 'step.finished' && e.context)
+      return Math.min(1, e.context.used / e.context.window);
+  }
+  return null;
 }
 
 /** Richiesta aperta del task: il messaggio seguente o una domanda di claude; null se nessuna. */

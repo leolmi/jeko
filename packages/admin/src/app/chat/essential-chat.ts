@@ -37,7 +37,13 @@ import { pastedPaths } from '../workspace/attachment-list';
 import { AttachmentPreview } from '../workspace/attachment-preview';
 import { ChatActions } from './chat-actions';
 import { CHAT_AGENT_KEY, chatRoot, chatWide, savedAgent, setChatRoot } from './chat-storage';
-import { chatChain, essentialItems, pendingPrompt } from './essential-items';
+import {
+  chatChain,
+  essentialItems,
+  pendingPrompt,
+  SESSION_FULL,
+  sessionFill,
+} from './essential-items';
 import { PromptCard } from './prompt-card';
 import { nextPhrase, workingPhrases } from './working-phrase';
 
@@ -270,7 +276,21 @@ const DRAFT_KEY = 'chat';
           (input)="fit()"
           (keydown.enter)="onEnter($event)"
           (paste)="onPaste($event)"
+          [class.pr-12]="!!fill()"
         ></textarea>
+        <!-- Sessione quasi piena: claude scrive il messaggio di continuazione e ne apre una nuova. -->
+        @if (fill(); as f) {
+          <button
+            type="button"
+            class="absolute right-2 bottom-2 flex size-9 items-center justify-center rounded-full bg-accent text-accent-fg shadow-md transition hover:scale-105 disabled:opacity-40"
+            [disabled]="target() !== 'continue' || sending()"
+            [title]="i18n.t('chat.refresh', { pct: pct(f) })"
+            [attr.aria-label]="i18n.t('chat.refresh', { pct: pct(f) })"
+            (click)="refreshSession()"
+          >
+            <jk-icon name="refresh" [size]="20" />
+          </button>
+        }
       </div>
     </div>
     @if (preview(); as p) {
@@ -352,6 +372,18 @@ export class EssentialChat {
     const p = this.projects.of(this.chain().at(-1));
     return this.project() && p ? { id: p.id, path: p.path } : null;
   });
+  /**
+   * Quanto è piena la sessione del task al lavoro su un progetto (0–1), solo dalla soglia in su;
+   * null altrimenti o se la chat non è su un progetto (solo lì si può rinnovare).
+   */
+  protected readonly fill = computed(() => {
+    const h = this.head();
+    if (!this.project() || !h || FINAL_STATUSES.includes(h.status)) return null;
+    const f = sessionFill(h);
+    // Il pulsante compare solo quando conviene rinnovare.
+    return f !== null && f >= SESSION_FULL ? f : null;
+  });
+  protected readonly pct = (f: number) => Math.round(f * 100);
   /** Prima riga: la domanda sul progetto o, dopo una nuova sessione, da dove ripartire. */
   protected readonly startText = computed(() => {
     const first = this.chain()[0];
@@ -493,6 +525,28 @@ export class EssentialChat {
     if (k.shiftKey || k.isComposing) return;
     k.preventDefault();
     this.send();
+  }
+
+  /**
+   * Rinnova la sessione: claude scrive il messaggio di continuazione e apre con quello una nuova
+   * sessione sul progetto (strumento `new_session`), che parte da sola. Quanto scritto nel
+   * riquadro resta lì.
+   */
+  protected refreshSession(): void {
+    const h = this.head();
+    const p = this.pending();
+    if (this.target() !== 'continue' || !h || !p || this.sending()) return;
+    this.sending.set(true);
+    this.error.set(null);
+    this.runs.continue(h.id, p.id, this.i18n.t('chat.refresh.message')).subscribe({
+      next: () => this.sending.set(false),
+      error: (e: unknown) => {
+        this.sending.set(false);
+        this.error.set(
+          e instanceof HttpErrorResponse ? (e.error?.message ?? e.message) : String(e),
+        );
+      },
+    });
   }
 
   private send(): void {

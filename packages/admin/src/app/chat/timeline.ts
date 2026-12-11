@@ -52,18 +52,20 @@ type StepItem = Extract<TimelineItem, { kind: 'step' }>;
  * voce, con l'attività di claude), i permessi, le richieste all'utente e la conclusione. Gli eventi `state` non si vedono.
  */
 export function buildTimeline(run: RunDetail): TimelineItem[] {
-  // Di una nuova sessione la richiesta è il primo messaggio: arriva con i seguiti.
-  const items: TimelineItem[] = run.blank
-    ? []
-    : [
-        {
-          kind: 'request',
-          key: 'request',
-          text: run.request,
-          ...(run.attachments?.length && { attachments: run.attachments }),
-          at: run.createdAt,
-        },
-      ];
+  // Di una nuova sessione la richiesta è il primo messaggio: arriva con i seguiti (se non è
+  // partita dal messaggio di continuazione).
+  const items: TimelineItem[] =
+    run.blank && !run.request
+      ? []
+      : [
+          {
+            kind: 'request',
+            key: 'request',
+            text: run.request,
+            ...(run.attachments?.length && { attachments: run.attachments }),
+            at: run.createdAt,
+          },
+        ];
   /** Voce del passo ancora aperto, per stepId. */
   const open = new Map<string, StepItem>();
   /** Titoli dei passi visti negli eventi, per le richieste all'utente. */

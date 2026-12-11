@@ -16,6 +16,7 @@ import {
   type ProcessResponse,
   type ProjectRequest,
   type ProjectResponse,
+  type RenewRequest,
   type UpdateRequest,
   type UpdateResponse,
 } from './protocol.js';
@@ -112,9 +113,15 @@ export function requestProject(
   });
 }
 
-/** Chat essenziale: chiede al runner una nuova sessione nello stesso progetto; un solo tentativo. */
-export function requestRenew(opts: RequestOptions): Promise<ProjectResponse> {
-  return post<ProjectResponse>(opts.pipe, opts.token, RENEW_PATH, {}).catch((e: unknown) => {
+/**
+ * Chat essenziale: chiede al runner una nuova sessione nello stesso progetto, che parte da
+ * `message` se c'è; un solo tentativo.
+ */
+export function requestRenew(
+  opts: RequestOptions,
+  body: RenewRequest = {},
+): Promise<ProjectResponse> {
+  return post<ProjectResponse>(opts.pipe, opts.token, RENEW_PATH, body).catch((e: unknown) => {
     throw e instanceof Unauthorized ? new Error('Jeko non riconosce questo turno') : e;
   });
 }

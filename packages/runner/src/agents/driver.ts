@@ -2,6 +2,7 @@ import type {
   AgentUsage,
   Check,
   ContextExclusions,
+  ContextFill,
   ContextInventory,
   UsageLimits,
 } from '@jeko/shared';
@@ -17,6 +18,8 @@ export interface TurnOutput {
   usage?: AgentUsage;
   /** Modello usato nel turno, se l'agente lo dice. */
   model?: string;
+  /** Quanto è piena la sessione a fine turno, se l'agente lo dice. */
+  context?: ContextFill;
 }
 
 /** Cosa sta facendo l'agente in un turno: testo scritto o strumento usato. */
