@@ -48,12 +48,17 @@ export function readNeutralinoStdin(timeoutMs = 3000): Promise<NeutralinoInfo | 
 
 /**
  * Collegamento del servizio alla finestra Neutralino: serve a sapere quando la finestra si
- * chiude (la connessione cade) e a chiuderla (riavvio dopo un aggiornamento).
+ * chiude (la connessione cade), a chiuderla (riavvio dopo un aggiornamento), a mostrarla o
+ * nasconderla e a gestire l'icona nella tray.
  */
 export class NeutralinoLink {
   private ws: WebSocket | null = null;
   private closed = false;
   private readonly closeHandlers: (() => void)[] = [];
+  private readonly eventHandlers: ((event: string, data: unknown) => void)[] = [];
+  /** Chiamate fatte prima che la connessione sia aperta. */
+  private readonly pending: string[] = [];
+  private readonly replies = new Map<string, (data: unknown) => void>();
 
   constructor(
     private readonly info: NeutralinoInfo,
@@ -66,14 +71,20 @@ export class NeutralinoLink {
     const ws = new WebSocket(url);
     this.ws = ws;
     let opened = false;
-    ws.addEventListener('open', () => (opened = true));
+    ws.addEventListener('open', () => {
+      opened = true;
+      for (const msg of this.pending.splice(0)) ws.send(msg);
+    });
     // Alla chiusura della finestra arriva anche un errore: conta solo se non ci si è mai collegati.
     ws.addEventListener('error', () => {
       if (!opened) this.log.warn('connessione a Neutralino non riuscita');
     });
+    ws.addEventListener('message', (e) => this.receive(String(e.data)));
     ws.addEventListener('close', () => {
       if (this.closed) return;
       this.closed = true;
+      for (const reply of this.replies.values()) reply(undefined);
+      this.replies.clear();
       for (const h of this.closeHandlers) h();
     });
   }
@@ -84,16 +95,65 @@ export class NeutralinoLink {
     else this.closeHandlers.push(handler);
   }
 
+  /** Eventi di Neutralino (es. `windowClose`, `trayMenuItemClicked`). */
+  onEvent(handler: (event: string, data: unknown) => void): void {
+    this.eventHandlers.push(handler);
+  }
+
+  /** Chiama l'API nativa di Neutralino; la risposta (`data`) arriva nella promessa. */
+  call(method: string, data?: unknown, timeoutMs = 3000): Promise<unknown> {
+    if (this.closed) return Promise.resolve(undefined);
+    const id = randomUUID();
+    const msg = JSON.stringify({ id, method, accessToken: this.info.nlToken, data });
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(msg);
+    else this.pending.push(msg);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.replies.delete(id);
+        resolve(undefined);
+      }, timeoutMs);
+      timer.unref();
+      this.replies.set(id, (d) => {
+        clearTimeout(timer);
+        resolve(d);
+      });
+    });
+  }
+
+  /** Mostra la finestra e la porta davanti. */
+  show(): void {
+    for (const m of ['window.show', 'window.unminimize', 'window.focus']) void this.call(m);
+  }
+
+  hide(): void {
+    void this.call('window.hide');
+  }
+
+  /** La finestra è visibile (null se non risponde). */
+  async visible(): Promise<boolean | null> {
+    const d = (await this.call('window.isVisible', undefined, 1500)) as
+      { returnValue?: boolean } | undefined;
+    return typeof d?.returnValue === 'boolean' ? d.returnValue : null;
+  }
+
   /** Chiude l'app Neutralino (la finestra). */
   exit(): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
-    this.ws.send(
-      JSON.stringify({
-        id: randomUUID(),
-        method: 'app.exit',
-        accessToken: this.info.nlToken,
-        data: { code: 0 },
-      }),
-    );
+    void this.call('app.exit', { code: 0 });
+  }
+
+  private receive(text: string): void {
+    let msg: { id?: string; event?: string; data?: unknown };
+    try {
+      msg = JSON.parse(text) as typeof msg;
+    } catch {
+      return;
+    }
+    if (msg.event) for (const h of this.eventHandlers) h(msg.event, msg.data);
+    else if (msg.id) {
+      const reply = this.replies.get(msg.id);
+      this.replies.delete(msg.id);
+      reply?.(msg.data);
+    }
   }
 }

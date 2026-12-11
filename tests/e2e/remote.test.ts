@@ -60,7 +60,7 @@ describe('accesso remoto: Jeko ↔ relay ↔ dispositivo', () => {
   async function device(link: string) {
     const hash = new URLSearchParams(new URL(link).hash.slice(1));
     const [c, d, k] = [hash.get('c')!, hash.get('d')!, hash.get('k')!];
-    const key = await page.importKey(k);
+    let key = await page.importKey(k);
     const ws = new WebSocket(`${relayUrl.replace('http', 'ws')}/ws/client?c=${c}&d=${d}`);
     sockets.push(ws);
     const inbox: Record<string, unknown>[] = [];
@@ -88,7 +88,9 @@ describe('accesso remoto: Jeko ↔ relay ↔ dispositivo', () => {
         body: unknown;
       }>;
     };
-    return { id: d, inbox, send, sendRaw, req, closed: () => closed };
+    /** Il dispositivo passa alla sua chiave (dopo averla mandata con `hello`). */
+    const useKey = async (raw: string) => void (key = await page.importKey(raw));
+    return { id: d, inbox, send, sendRaw, req, useKey, closed: () => closed };
   }
 
   /** Il servizio ha ricevuto il saluto del dispositivo. */
@@ -198,6 +200,33 @@ describe('accesso remoto: Jeko ↔ relay ↔ dispositivo', () => {
 
     await api('DELETE', `/api/remote/devices/${dev.id}`);
     expect(await until(() => dev.closed())).toBe(4403);
+  });
+
+  it('un link vale per un solo dispositivo: al primo collegamento cambia chiave', async () => {
+    const pair = await api<{ id: string; link: string }>('POST', '/api/remote/devices');
+    const own = page.toB64u(crypto.getRandomValues(new Uint8Array(32)));
+    const phone = await device(pair.body.link);
+    await phone.send({ t: 'hello', name: 'Telefono', rekey: own });
+    await phone.useKey(own);
+    await until(() => phone.inbox.find((m) => m['t'] === 'state' && m['confirmed'] === false));
+
+    // Lo stesso link riaperto altrove: «link già usato», e niente stato.
+    const other = await device(pair.body.link);
+    await other.send({ t: 'hello', name: 'Altro', rekey: page.toB64u(new Uint8Array(32).fill(7)) });
+    await until(() => other.inbox.find((m) => m['t'] === 'used'));
+    expect(other.inbox.some((m) => m['t'] === 'state')).toBe(false);
+
+    // Il telefono che non ha saputo della sua chiave la ripete: vale.
+    const again = await device(pair.body.link);
+    await again.send({ t: 'hello', name: 'Telefono', rekey: own });
+    await again.useKey(own);
+    await until(() => again.inbox.find((m) => m['t'] === 'state'));
+
+    await api('POST', `/api/remote/devices/${phone.id}/confirm`);
+    expect((await phone.req('GET', '/api/projects')).status).toBe(200);
+    const info = (await api<RemoteInfo>('GET', '/api/remote')).body;
+    expect(info.devices.map((d) => d.name)).toEqual(['Telefono']);
+    expect(JSON.stringify(info)).not.toContain(own);
   });
 
   it('la pagina remota riceve la lingua scelta in Jeko, anche quando cambia', async () => {

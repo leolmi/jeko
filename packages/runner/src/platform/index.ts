@@ -41,8 +41,18 @@ export interface Platform {
   countProcesses(text: string): Promise<number>;
   /** Estrae il pacchetto di aggiornamento in `dest`. */
   extract(archive: string, dest: string): Promise<void>;
-  /** Riapre l'app di `appDir` appena il processo `pid` è uscito. */
-  relaunch(pid: number, appDir: string): void;
+  /** Riapre l'app di `appDir` appena il processo `pid` è uscito, con gli argomenti di Neutralino. */
+  relaunch(pid: number, appDir: string, args?: readonly string[]): void;
+  /** Avvio con il sistema, con la finestra nascosta e l'icona nella tray (solo Windows). */
+  autostart?: Autostart;
+}
+
+export interface Autostart {
+  /** L'avvio con il sistema è attivo. */
+  enabled(): boolean;
+  set(appDir: string, on: boolean): Promise<void>;
+  /** Argomenti di Neutralino della finestra nella tray (nascosta, che non esce alla chiusura). */
+  trayArgs: readonly string[];
 }
 
 export function platformFor(p: NodeJS.Platform, arch: string = process.arch): Platform {

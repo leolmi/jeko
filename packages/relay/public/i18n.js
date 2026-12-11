@@ -26,6 +26,8 @@ const it = {
   'err.key': 'Non riesco a leggere la chiave salvata: ricarica la pagina.',
   'err.lost': 'Collegamento perso',
   'err.dropped': 'Questo dispositivo è stato scollegato da Jeko.',
+  'err.used':
+    'Questo link è già stato usato su un altro dispositivo e non vale più. Per collegare questo, genera un nuovo QR sul PC.',
   'err.offline': 'Non collegato',
   'err.timeout': 'Nessuna risposta da Jeko',
   'err.status': 'Errore {n}',
@@ -194,6 +196,8 @@ const en = {
   'err.key': 'Could not read the saved key: reload the page.',
   'err.lost': 'Connection lost',
   'err.dropped': 'This device was disconnected from Jeko.',
+  'err.used':
+    'This link has already been used on another device and is no longer valid. To connect this one, generate a new QR code on the PC.',
   'err.offline': 'Not connected',
   'err.timeout': 'No answer from Jeko',
   'err.status': 'Error {n}',

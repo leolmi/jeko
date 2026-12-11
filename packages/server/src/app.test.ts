@@ -871,7 +871,7 @@ describe('finestre dell’app desktop', () => {
 
   it('collega al servizio acceso una finestra aperta dopo', async () => {
     const attachWindow = vi.fn();
-    const control = { updater: {} as never, restart: vi.fn(), attachWindow };
+    const control = { updater: {} as never, restart: vi.fn(), attachWindow, autostart: null };
     const app = await buildApp({ dataDir: mkdtempSync(join(tmpdir(), 'jeko-app-')), control });
     const res = await app.inject({ method: 'POST', url: '/api/app/window', payload: info });
     expect(res.statusCode).toBe(204);
@@ -882,6 +882,34 @@ describe('finestre dell’app desktop', () => {
   it('fuori dall’app desktop non collega niente', async () => {
     const app = await buildApp({ dataDir: mkdtempSync(join(tmpdir(), 'jeko-app-')) });
     const res = await app.inject({ method: 'POST', url: '/api/app/window', payload: info });
+    expect(res.statusCode).toBe(409);
+    await app.close();
+  });
+
+  it('attiva e disattiva l’avvio con Windows', async () => {
+    let on = false;
+    const autostart = { enabled: () => on, set: vi.fn(async (v: boolean) => void (on = v)) };
+    const control = { updater: {} as never, restart: vi.fn(), attachWindow: vi.fn(), autostart };
+    const app = await buildApp({ dataDir: mkdtempSync(join(tmpdir(), 'jeko-app-')), control });
+    expect((await app.inject('/api/app')).json().autostart).toBe(false);
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/app/autostart',
+      payload: { on: true },
+    });
+    expect(res.json()).toEqual({ on: true });
+    expect((await app.inject('/api/app')).json().autostart).toBe(true);
+    await app.close();
+  });
+
+  it('senza l’app installata l’avvio con Windows non c’è', async () => {
+    const app = await buildApp({ dataDir: mkdtempSync(join(tmpdir(), 'jeko-app-')) });
+    expect((await app.inject('/api/app')).json().autostart).toBeNull();
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/app/autostart',
+      payload: { on: true },
+    });
     expect(res.statusCode).toBe(409);
     await app.close();
   });

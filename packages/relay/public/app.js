@@ -1,6 +1,6 @@
 // Pagina remota di Jeko: progetti, task e risposte, attraverso il relay (messaggi cifrati).
 import { lang, setLang, t } from './i18n.js';
-import { importKey, open, seal } from './seal.js';
+import { importKey, open, seal, toB64u } from './seal.js';
 
 const STORE = 'jeko-remote';
 const ACTIVE = ['queued', 'running', 'waiting'];
@@ -160,6 +160,41 @@ async function loadKey(pair) {
   return saved.key;
 }
 
+// Al primo collegamento il dispositivo sostituisce la chiave del QR con una sua (`pair.n`
+// finché Jeko non la usa, poi `pair.b`): da lì il link non vale più, nemmeno fotografato.
+
+/** Chiave nuova in attesa che Jeko la accetti (generata la prima volta). */
+async function nextKey(pair) {
+  if (pair.b) return null;
+  if (!pair.n) {
+    pair.n = toB64u(crypto.getRandomValues(new Uint8Array(32)));
+    savePairing(pair);
+  }
+  return importKey(pair.n);
+}
+
+/** Jeko ha risposto con la chiave nuova: diventa quella del dispositivo. */
+async function promoteKey() {
+  const pair = state.pair;
+  state.key = state.next;
+  state.next = null;
+  try {
+    await keyDb('readwrite', (s) => s.put({ d: pair.d, key: state.key }, 'key'));
+    delete pair.k;
+  } catch {
+    // Senza IndexedDB la chiave resta nel localStorage, come prima.
+    pair.k = pair.n;
+  }
+  pair.b = true;
+  delete pair.n;
+  savePairing(pair);
+}
+
+function hello() {
+  const rekey = !state.pair.b && state.pair.n;
+  return send({ t: 'hello', name: deviceName(), ...(rekey && { rekey }) });
+}
+
 function deviceName() {
   const ua = navigator.userAgent;
   const os = /iPhone/.test(ua)
@@ -190,6 +225,8 @@ function deviceName() {
 const state = {
   pair: pairing(),
   key: null,
+  /** Chiave nuova, non ancora accettata da Jeko. */
+  next: null,
   socket: null,
   relay: false,
   host: false,
@@ -253,6 +290,7 @@ async function connect() {
   }
   try {
     state.key ??= await loadKey(state.pair);
+    state.next ??= await nextKey(state.pair);
   } catch (e) {
     // IndexedDB non disponibile adesso: l'abbinamento resta, si riprova ricaricando.
     if (e.retry) {
@@ -269,7 +307,7 @@ async function connect() {
   state.socket = ws;
   ws.onopen = () => {
     state.relay = true;
-    void send({ t: 'hello', name: deviceName() });
+    void hello();
     render();
   };
   ws.onmessage = (e) => void onFrame(String(e.data));
@@ -287,7 +325,7 @@ async function connect() {
       return render();
     }
     render();
-    setTimeout(connect, 3000);
+    if (!state.ended) setTimeout(connect, 3000);
   };
 }
 
@@ -337,13 +375,24 @@ async function onFrame(data) {
       for (const [, p] of pending) p.reject(new Error(t('err.lost')));
       pending.clear();
     }
-    if (msg.online) void send({ t: 'hello', name: deviceName() }).catch(() => {});
+    if (msg.online) void hello().catch(() => {});
     return render();
   }
   if (typeof msg.m !== 'string') return;
-  const opened = await open(state.key, 'h2c', state.pair.d, msg.m);
+  let opened = await open(state.key, 'h2c', state.pair.d, msg.m);
+  if (!opened && state.next) {
+    opened = await open(state.next, 'h2c', state.pair.d, msg.m);
+    if (opened) await promoteKey();
+  }
   if (!opened) return;
   const body = opened.body;
+  if (body.t === 'used') {
+    setLang(body.lang);
+    forget();
+    state.ended = t('err.used');
+    state.socket?.close();
+    return render();
+  }
   if (body.t === 'state') {
     setLang(body.lang);
     state.confirmed = body.confirmed;

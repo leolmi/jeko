@@ -6,6 +6,7 @@ import { Setup } from '../core/setup';
 import { Icon } from '../ui/icon';
 import { UserSettings } from '../ui/user-settings';
 import { AgentSettings } from './agent-settings';
+import { AutostartSettings } from './autostart-settings';
 import { CleanupSettings } from './cleanup-settings';
 import { FormatSettings } from './format-settings';
 import { LimitsSettings } from './limits-settings';
@@ -23,6 +24,7 @@ import { SessionSettings } from './session-settings';
     LimitsSettings,
     PhraseSettings,
     FormatSettings,
+    AutostartSettings,
     RemoteSettings,
     CleanupSettings,
     Icon,
@@ -44,6 +46,8 @@ import { SessionSettings } from './session-settings';
       <jk-limits-settings class="mt-4" />
 
       <jk-format-settings class="mt-4" />
+
+      <jk-autostart-settings class="mt-4" />
 
       <jk-remote-settings class="mt-4" />
 

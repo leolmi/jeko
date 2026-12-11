@@ -17,7 +17,7 @@
     "enabled": true,
     "writeToLogFile": false
   },
-  "nativeAllowList": ["app.*", "extensions.*"],
+  "nativeAllowList": ["app.*", "extensions.*", "os.setTray", "window.*"],
   "extensions": [
     {
       "id": "it.leolmi.jeko.service",

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { windowsFilePicker } from '../file-picker.js';
 import { windowsFolderPicker } from '../folder-picker.js';
 import type { Platform } from './index.js';
+import { windowsAutostart } from './windows-autostart.js';
 import { windowsOpeners } from './windows-openers.js';
 import { windowsCountProcesses, windowsOpenUri, windowsRunInTerminal } from './windows-session.js';
 
@@ -55,12 +56,12 @@ export const windows: Platform = {
    * Uno script PowerShell avviato con `cmd /c start`: lanciato direttamente da Node, con
    * `detached` PowerShell esce subito senza far niente, e senza muore insieme al servizio.
    */
-  relaunch(pid, appDir) {
+  relaunch(pid, appDir, args = []) {
     const dir = join(tmpdir(), 'jeko-update');
     mkdirSync(dir, { recursive: true });
     const script = join(dir, 'relaunch.ps1');
     // Con il BOM PowerShell 5.1 legge l'UTF-8 (percorsi con lettere accentate).
-    writeFileSync(script, `\uFEFF${relaunchScript(pid, appDir)}`, 'utf8');
+    writeFileSync(script, `\uFEFF${relaunchScript(pid, appDir, args)}`, 'utf8');
     spawn(
       'cmd.exe',
       [
@@ -71,14 +72,17 @@ export const windows: Platform = {
       { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true },
     ).unref();
   },
+
+  autostart: windowsAutostart,
 };
 
 /** Script che aspetta la fine del processo `pid` e poi riapre `jeko.exe` da `appDir`. */
-export function relaunchScript(pid: number, appDir: string): string {
+export function relaunchScript(pid: number, appDir: string, args: readonly string[] = []): string {
   const q = (v: string) => `'${v.replaceAll("'", "''")}'`;
+  const list = args.length ? ` -ArgumentList ${args.map(q).join(',')}` : '';
   return [
     `Wait-Process -Id ${pid} -Timeout 120 -ErrorAction SilentlyContinue`,
-    `Start-Process -FilePath ${q(join(appDir, 'jeko.exe'))} -WorkingDirectory ${q(appDir)}`,
+    `Start-Process -FilePath ${q(join(appDir, 'jeko.exe'))} -WorkingDirectory ${q(appDir)}${list}`,
     '',
   ].join('\r\n');
 }

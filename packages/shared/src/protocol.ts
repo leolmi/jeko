@@ -683,6 +683,11 @@ export interface AppInfo {
   update: UpdateInfo | null;
   /** Task in coda o al lavoro: finché ci sono non si aggiorna. */
   active: number;
+  /**
+   * Avvio con Windows, nascosto nella tray: null se non si può (non è l'app installata, o il
+   * sistema non è Windows).
+   */
+  autostart: boolean | null;
 }
 
 // ---------- WebSocket admin (solo server → admin) ----------

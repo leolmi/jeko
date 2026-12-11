@@ -7,7 +7,13 @@ import { parseNeutralinoInfo } from './neutralino.js';
 import { platformFor } from '../../../runner/src/platform/index.js';
 import { relaunchShell, shQuote } from '../../../runner/src/platform/posix.js';
 import { relaunchScript } from '../../../runner/src/platform/windows.js';
+import {
+  shortcutScript,
+  startupShortcut,
+  TRAY_ARGS,
+} from '../../../runner/src/platform/windows-autostart.js';
 import { compareVersions, packageFor, replaceEntries, Updater } from './updater.js';
+import { DesktopWindows, type WindowLink } from './windows.js';
 
 describe('vita del servizio desktop', () => {
   afterEach(() => vi.useRealTimers());
@@ -156,6 +162,14 @@ describe('riavvio dopo l’aggiornamento', () => {
       `Start-Process -FilePath ${q(join(dir, 'jeko.exe'))} -WorkingDirectory ${q(dir)}`,
     );
     expect(script).toContain("d''Leo");
+    expect(script).not.toContain('-ArgumentList');
+  });
+
+  it('con l’avvio con Windows riapre jeko.exe con gli argomenti della tray', () => {
+    const script = relaunchScript(42, 'app', TRAY_ARGS);
+    expect(script).toContain(
+      "-ArgumentList '--window-hidden=true','--window-exit-process-on-close=false'",
+    );
   });
 
   it('su Linux e macOS aspetta il servizio con kill -0 e riapre jeko', () => {
@@ -163,5 +177,115 @@ describe('riavvio dopo l’aggiornamento', () => {
     expect(script).toContain('kill -0 42');
     expect(script).toContain(`exec ${shQuote("/home/leo/d'app/jeko")}`);
     expect(shQuote("d'app")).toBe(String.raw`'d'\''app'`);
+  });
+});
+
+describe('avvio con Windows', () => {
+  it('mette il collegamento nella cartella Esecuzione automatica', () => {
+    expect(startupShortcut({ APPDATA: 'roaming' })).toBe(
+      join('roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Jeko.lnk'),
+    );
+  });
+
+  it('il collegamento apre jeko.exe nascosto nella tray, dalla sua cartella', () => {
+    const dir = join('app', "d'Leo");
+    const script = shortcutScript('x.lnk', dir);
+    expect(script).toContain(`$s.TargetPath = '${join(dir, 'jeko.exe').replaceAll("'", "''")}'`);
+    expect(script).toContain(`$s.WorkingDirectory = '${dir.replaceAll("'", "''")}'`);
+    expect(script).toContain(
+      "$s.Arguments = '--window-hidden=true --window-exit-process-on-close=false'",
+    );
+  });
+});
+
+describe('finestre dell’app e tray', () => {
+  const info = { nlPort: '1', nlToken: 't', nlConnectToken: 'c', nlExtensionId: 'e' };
+
+  const fakeLink = () => {
+    const events: ((e: string, d: unknown) => void)[] = [];
+    const closes: (() => void)[] = [];
+    const link = {
+      connect: vi.fn(),
+      onClose: (h: () => void) => void closes.push(h),
+      onEvent: (h: (e: string, d: unknown) => void) => void events.push(h),
+      call: vi.fn(async () => ({ success: true })),
+      show: vi.fn(),
+      hide: vi.fn(),
+      visible: vi.fn(async () => true as boolean | null),
+      exit: vi.fn(),
+      emit: (e: string, d?: unknown) => events.forEach((h) => h(e, d)),
+      close: () => closes.forEach((h) => h()),
+    };
+    return link satisfies WindowLink;
+  };
+
+  const setup = (tray: boolean) => {
+    const links: ReturnType<typeof fakeLink>[] = [];
+    const onClosed = vi.fn();
+    const wins = new DesktopWindows({
+      create: () => {
+        const l = fakeLink();
+        links.push(l);
+        return l;
+      },
+      tray: () => tray,
+      texts: async () => ({ open: 'Apri Jeko', quit: 'Esci' }),
+      onClosed,
+    });
+    return { wins, links, onClosed };
+  };
+
+  it('con l’avvio con Windows mette l’icona nella tray', async () => {
+    const { wins, links } = setup(true);
+    wins.attach(info);
+    await vi.waitFor(() => expect(links[0]!.call).toHaveBeenCalled());
+    expect(links[0]!.call).toHaveBeenCalledWith('os.setTray', {
+      icon: '/desktop/icon.png',
+      menuItems: [
+        { id: 'open', text: 'Apri Jeko' },
+        { id: 'quit', text: 'Esci' },
+      ],
+    });
+  });
+
+  it('senza avvio con Windows niente tray e più finestre', () => {
+    const { wins, links } = setup(false);
+    wins.attach(info);
+    wins.attach(info);
+    expect(wins.count).toBe(2);
+    expect(links[0]!.call).not.toHaveBeenCalled();
+    expect(links[1]!.exit).not.toHaveBeenCalled();
+  });
+
+  it('con l’avvio con Windows una sola finestra: riapre quella che c’è', () => {
+    const { wins, links } = setup(true);
+    wins.attach(info);
+    wins.attach(info);
+    expect(links[0]!.show).toHaveBeenCalled();
+    expect(links[1]!.exit).toHaveBeenCalled();
+  });
+
+  it('alla chiusura nasconde; dalla tray riapre o esce', () => {
+    const { wins, links, onClosed } = setup(true);
+    wins.attach(info);
+    const l = links[0]!;
+    l.emit('windowClose');
+    expect(l.hide).toHaveBeenCalled();
+    l.emit('trayMenuItemClicked', { id: 'open', text: 'Apri Jeko' });
+    expect(l.show).toHaveBeenCalled();
+    l.emit('trayMenuItemClicked', { id: 'quit', text: 'Esci' });
+    expect(l.exit).toHaveBeenCalled();
+    l.close();
+    expect(wins.count).toBe(0);
+    expect(onClosed).toHaveBeenCalled();
+  });
+
+  it('visibile se almeno una finestra lo è, o se non risponde', async () => {
+    const { wins, links } = setup(false);
+    wins.attach(info);
+    links[0]!.visible.mockResolvedValue(false);
+    expect(await wins.anyVisible()).toBe(false);
+    links[0]!.visible.mockResolvedValue(null);
+    expect(await wins.anyVisible()).toBe(true);
   });
 });

@@ -568,6 +568,10 @@ const it = {
   'settings.externalSessions': 'Apri le sessioni dei task in un programma esterno',
   'settings.externalSessions.hint':
     'Nel menu “Apri con” dei task a richiesta libera compaiono i terminali e gli IDE con cui riprendere la sessione dell’agente fuori da Jeko. Intanto il task resta in pausa.',
+  'settings.autostart': 'Avvia Jeko con Windows',
+  'settings.autostart.hint':
+    'Jeko parte all’accesso, nascosto nella tray: resta raggiungibile anche da remoto. La finestra si apre dall’icona; chiudendola torna nella tray. Esci dal menu dell’icona.',
+  'settings.autostart.unavailable': 'Solo nell’app installata su Windows.',
 
   'path.steps': 'Passi: {n} di {total}',
   'path.turns': 'Turni: {n}',
@@ -1281,6 +1285,10 @@ const en: Record<I18nKey, string> = {
   'settings.externalSessions': 'Open task sessions in an external program',
   'settings.externalSessions.hint':
     'The “Open with” menu of free-request tasks lists the terminals and IDEs that can resume the agent session outside Jeko. Meanwhile the task is paused.',
+  'settings.autostart': 'Start Jeko with Windows',
+  'settings.autostart.hint':
+    'Jeko starts at sign-in, hidden in the tray, so it stays reachable remotely too. Open the window from the icon; closing it sends it back to the tray. Quit from the icon menu.',
+  'settings.autostart.unavailable': 'Only in the app installed on Windows.',
 
   'path.steps': 'Steps: {n} of {total}',
   'path.turns': 'Turns: {n}',

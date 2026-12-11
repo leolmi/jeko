@@ -12,6 +12,8 @@ export interface AppControl {
   restart(): void;
   /** Collega una finestra aperta quando il servizio era già acceso. */
   attachWindow(info: NeutralinoInfo): void;
+  /** Avvio con Windows nella tray (null se non si può). */
+  autostart: { enabled(): boolean; set(on: boolean): Promise<void> } | null;
 }
 
 /** Versione dell'app e aggiornamenti (solo nell'app desktop). */
@@ -25,7 +27,27 @@ export const appRoutes: FastifyPluginAsyncTypebox<{
     desktop: control !== undefined,
     update: control?.updater.info ?? null,
     active: runs.activeCount,
+    autostart: control?.autostart?.enabled() ?? null,
   }));
+
+  app.put(
+    '/api/app/autostart',
+    {
+      schema: {
+        body: Type.Object({ on: Type.Boolean() }, { additionalProperties: false }),
+      },
+    },
+    async (req, reply) => {
+      const autostart = control?.autostart;
+      if (!autostart) return reply.code(409).send({ message: 'Solo nell’app installata' });
+      try {
+        await autostart.set(req.body.on);
+      } catch (e) {
+        return reply.code(500).send({ message: e instanceof Error ? e.message : String(e) });
+      }
+      return { on: autostart.enabled() };
+    },
+  );
 
   // Una finestra nuova ha trovato il servizio già acceso: le serve per poterla chiudere.
   app.post(

@@ -38,7 +38,15 @@ import { AttachmentChips } from '../workspace/attachment-chips';
 import { pastedPaths } from '../workspace/attachment-list';
 import { AttachmentPreview } from '../workspace/attachment-preview';
 import { ChatActions } from './chat-actions';
-import { CHAT_AGENT_KEY, chatRoot, chatWide, savedAgent, setChatRoot } from './chat-storage';
+import {
+  CHAT_AGENT_KEY,
+  chatDraft,
+  chatRoot,
+  chatWide,
+  savedAgent,
+  setChatRoot,
+  storeChatDraft,
+} from './chat-storage';
 import {
   chatChain,
   essentialItems,
@@ -344,7 +352,8 @@ export class EssentialChat {
   protected readonly wide = chatWide;
   /** Dettagli dei task della chat, per id. */
   private readonly details = signal<Record<string, RunDetail>>({});
-  protected readonly draft = signal('');
+  /** Testo da inviare: resta cambiando pagina. */
+  protected readonly draft = chatDraft;
   /** Testo per cui il suggerimento è stato scartato (Esc): torna cambiando il testo. */
   private readonly dismissed = signal<string | null>(null);
   /** Resto del messaggio frequente che comincia come il testo scritto. */
@@ -474,6 +483,9 @@ export class EssentialChat {
 
   constructor() {
     effect(() => storage.set(AGENT_KEY, JSON.stringify(this.agent())));
+    effect(() => storeChatDraft(this.draft()));
+    // Testo ripreso tornando sulla pagina: il riquadro prende la sua altezza.
+    if (this.draft()) setTimeout(() => this.fit());
     // Carica i task della chat che mancano (anche quello nuovo dopo un passaggio).
     effect(() => {
       const ids = this.chain().map((r) => r.id);

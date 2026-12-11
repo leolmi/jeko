@@ -91,7 +91,8 @@ const FINAL_IN_STATE = 30;
 const EVENTS_IN_DETAIL = 150;
 
 type DeviceBody =
-  | { t: 'hello'; name?: string }
+  /** `rekey`: chiave generata dal dispositivo, che sostituisce quella del QR. */
+  | { t: 'hello'; name?: string; rekey?: string }
   | { t: 'req'; id: string; method: string; path: string; body?: unknown };
 
 /**
@@ -211,8 +212,13 @@ export class RemoteLink {
     return key;
   }
 
-  private async sendTo(deviceId: string, body: unknown, state = false): Promise<void> {
-    const key = await this.key(deviceId);
+  private async sendTo(
+    deviceId: string,
+    body: unknown,
+    state = false,
+    withKey?: webcrypto.CryptoKey,
+  ): Promise<void> {
+    const key = withKey ?? (await this.key(deviceId));
     if (!key) return;
     this.sendRaw({
       d: deviceId,
@@ -256,8 +262,24 @@ export class RemoteLink {
     const key = await this.key(d);
     if (!key) return this.drop(d);
     const opened = await open<DeviceBody>(key, 'c2h', d, m);
-    if (!opened || !this.fresh(m, opened.ts)) return;
+    if (!opened) return this.onRetired(d, m);
+    if (!this.fresh(m, opened.ts)) return;
     await this.onDevice(d, opened.body);
+  }
+
+  /**
+   * Messaggio con la chiave del QR, già sostituita: o è lo stesso dispositivo che non ha saputo
+   * che la sua chiave è stata presa (ripete la stessa), o è il link riaperto altrove, che
+   * riceve «link già usato».
+   */
+  private async onRetired(d: string, m: string): Promise<void> {
+    const retired = this.opts.store.device(d)?.retired;
+    if (!retired) return;
+    const old = await importKey(retired).catch(() => null);
+    const opened = old && (await open<DeviceBody>(old, 'c2h', d, m));
+    if (!opened || !this.fresh(m, opened.ts) || opened.body?.t !== 'hello') return;
+    if (opened.body.rekey === this.opts.store.device(d)?.key) await this.onDevice(d, opened.body);
+    else await this.sendTo(d, { t: 'used', lang: await this.lang() }, false, old);
   }
 
   /** Scarta i messaggi vecchi o già visti. */
@@ -275,6 +297,10 @@ export class RemoteLink {
     const device = this.opts.store.device(d);
     if (!device || !body || typeof body !== 'object') return;
     if (body.t === 'hello') {
+      if (!device.bound && isKey(body.rekey) && this.opts.store.bind(d, body.rekey)) {
+        this.keys.delete(d);
+        this.opts.log.info(`accesso remoto: il dispositivo ${d} ha la sua chiave`);
+      }
       const name = typeof body.name === 'string' ? body.name.slice(0, 60) : device.name;
       this.opts.store.update(d, { name, seenAt: new Date().toISOString() });
       this.opts.changed();
@@ -434,4 +460,11 @@ function trimDetail(detail: unknown): unknown {
       return { ...e, event: ev };
     });
   return { ...d, events, session };
+}
+
+/** Chiave AES-256 in base64url (32 byte). */
+function isKey(v: unknown): v is string {
+  return (
+    typeof v === 'string' && /^[\w-]{43}$/.test(v) && Buffer.from(v, 'base64url').length === 32
+  );
 }

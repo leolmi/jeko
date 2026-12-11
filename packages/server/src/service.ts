@@ -16,13 +16,9 @@ import { startRunner } from '../../runner/src/runner.js';
 import { buildApp, type JekoApp } from './app.js';
 import { defaultDataDir } from './data/files.js';
 import { Lifecycle } from './desktop/lifecycle.js';
-import {
-  type NeutralinoInfo,
-  NeutralinoLink,
-  parseNeutralinoInfo,
-  readNeutralinoStdin,
-} from './desktop/neutralino.js';
+import { NeutralinoLink, parseNeutralinoInfo, readNeutralinoStdin } from './desktop/neutralino.js';
 import { Updater } from './desktop/updater.js';
+import { DesktopWindows, type TrayTexts } from './desktop/windows.js';
 import { parseTemplateFile, type TemplateFile } from './projects/templates.js';
 import type { AppControl } from './routes/app.js';
 import { VERSION } from './version.js';
@@ -75,6 +71,11 @@ function appDir(): string | null {
   const dir = dirname(here);
   return bundled && existsSync(join(dir, platform.appBinary)) ? dir : null;
 }
+
+const TRAY_TEXTS: Record<'it' | 'en', TrayTexts> = {
+  it: { open: 'Apri Jeko', quit: 'Esci' },
+  en: { open: 'Open Jeko', quit: 'Quit' },
+};
 
 /** Registro del servizio desktop (che non ha console): `%LOCALAPPDATA%\jeko\logs\jeko.log`. */
 function logStream(dataDir: string): NodeJS.WritableStream {
@@ -140,6 +141,7 @@ export async function runService({ desktop }: { desktop: boolean }): Promise<voi
 
   let control: AppControl | undefined;
   let lifecycle: Lifecycle | undefined;
+  let windows: DesktopWindows | undefined;
   // Assegnato dopo: le funzioni qui sotto (log, riavvio) lo usano solo più tardi.
   // eslint-disable-next-line prefer-const
   let app: JekoApp;
@@ -153,29 +155,51 @@ export async function runService({ desktop }: { desktop: boolean }): Promise<voi
       log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
     });
     updater.cleanup();
+    // Avvio con Windows: solo dall'app installata (serve la cartella con jeko.exe).
+    const dir = appDir();
+    const autostart = dir && platform.autostart ? platform.autostart : null;
     // Le finestre collegate: quella che ha avviato il servizio e quelle aperte dopo.
-    const windows = new Set<NeutralinoLink>();
-    const attachWindow = (info: NeutralinoInfo) => {
-      const link = new NeutralinoLink(info, { warn: (m) => app.log.warn(m) });
-      windows.add(link);
-      link.connect();
-      link.onClose(() => {
-        windows.delete(link);
+    windows = new DesktopWindows({
+      create: (info) => new NeutralinoLink(info, { warn: (m) => app.log.warn(m) }),
+      tray: () => autostart?.enabled() ?? false,
+      texts: async () => {
+        const lang = await app.jeko.settings.get().then(
+          (s) => s.lang,
+          () => undefined,
+        );
+        return TRAY_TEXTS[lang === 'en' ? 'en' : 'it'];
+      },
+      onClosed: () => {
         app.log.info('finestra chiusa');
         lifecycle?.arm();
-      });
-    };
+      },
+    });
+    const wins = windows;
     control = {
       updater,
-      restart: () => {
-        updater!.relaunch();
-        for (const w of windows) w.exit();
-        void shutdown();
+      restart: () =>
+        void (async () => {
+          // Con l'avvio con Windows la finestra riaperta torna nella tray: nascosta se lo era.
+          let args: readonly string[] = [];
+          if (autostart?.enabled())
+            args = (await wins.anyVisible())
+              ? autostart.trayArgs.filter((a) => !a.startsWith('--window-hidden'))
+              : autostart.trayArgs;
+          updater!.relaunch(args);
+          wins.exitAll();
+          void shutdown();
+        })(),
+      attachWindow: (info) => wins.attach(info),
+      autostart: autostart && {
+        enabled: () => autostart.enabled(),
+        set: async (on) => {
+          await autostart.set(dir!, on);
+          if (on) wins.enableTray();
+        },
       },
-      attachWindow,
     };
     const nl = parseNeutralinoInfo(process.env['JEKO_NL']);
-    if (nl) attachWindow(nl);
+    if (nl) wins.attach(nl);
   }
 
   app = await buildApp({
@@ -230,7 +254,9 @@ export async function runService({ desktop }: { desktop: boolean }): Promise<voi
   if (desktop) {
     lifecycle = new Lifecycle({
       // Con dispositivi remoti confermati il servizio resta acceso, come con una finestra.
-      windows: () => app.jeko.hub.adminCount + (app.jeko.remote.keepsAlive ? 1 : 0),
+      // Anche la finestra nascosta nella tray tiene acceso il servizio.
+      windows: () =>
+        app.jeko.hub.adminCount + (windows?.count ?? 0) + (app.jeko.remote.keepsAlive ? 1 : 0),
       activeRuns: () => app.jeko.runs.activeCount,
       onIdle: () => void shutdown(),
     });

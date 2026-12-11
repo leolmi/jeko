@@ -69,9 +69,9 @@ To remove it: the bin icon next to the device. The page on the phone closes and,
 
 ## Good to know
 
-- **The PC must be on and Jeko running.** With confirmed devices, the service no longer shuts down by itself when the window is closed. With the relay on this PC, the page can't be reached while the PC is off.
+- **The PC must be on and Jeko running.** With confirmed devices, the service no longer shuts down by itself when the window is closed. With the relay on this PC, the page can't be reached while the PC is off. With **Options › Start Jeko with Windows** Jeko starts by itself at sign-in, hidden in the tray.
 - **Anyone opening the address without the QR code** sees the page but can't do anything: without the key they can neither read nor send messages, and without confirmation on the PC a key is not enough.
-- **Don't share the QR code or the link**: they contain the device key.
+- **One link, one device.** On first connection the device replaces the QR key with its own: from then on the link is no longer valid, even photographed, and whoever reopens it sees "link already used". To connect another device (or another browser), generate a new QR code.
 - Data on the PC, in `%LOCALAPPDATA%\jeko\data`: `remote.json` (channel, secret, devices with their keys) and `relay/channels.json` (token hashes only).
 
 ## Alternatively: a relay on a server

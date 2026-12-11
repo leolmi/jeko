@@ -178,9 +178,9 @@ export class Updater {
     }
   }
 
-  /** Riapre l'app appena questo processo è uscito. */
-  relaunch(): void {
-    if (this.opts.appDir) this.platform.relaunch(process.pid, this.opts.appDir);
+  /** Riapre l'app appena questo processo è uscito (con gli argomenti di Neutralino). */
+  relaunch(args: readonly string[] = []): void {
+    if (this.opts.appDir) this.platform.relaunch(process.pid, this.opts.appDir, args);
   }
 
   /** Toglie i `*.old` lasciati dall'ultimo aggiornamento (quelli ancora in uso restano). */

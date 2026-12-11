@@ -7,8 +7,18 @@ export const PAIRING_TTL_MS = 15 * 60_000;
 
 export interface RemoteDevice {
   id: string;
-  /** Chiave AES del dispositivo (base64url): è nel QR e solo qui. */
+  /**
+   * Chiave AES del dispositivo (base64url): prima quella del QR, poi (`bound`) quella che il
+   * dispositivo ha generato da sé al primo collegamento.
+   */
   key: string;
+  /**
+   * Il dispositivo ha sostituito la chiave del QR con la sua: il link non vale più. Assente nei
+   * dispositivi collegati prima: la sostituiscono al prossimo collegamento.
+   */
+  bound?: boolean;
+  /** Chiave del QR, sostituita: solo per dire a chi riapre il link che è già stato usato. */
+  retired?: string;
   /** Nome dato dal dispositivo al primo collegamento. */
   name: string | null;
   createdAt: string;
@@ -32,7 +42,9 @@ interface RemoteFile {
 }
 
 /** Dispositivo come lo vede la pagina admin: senza chiave. */
-export type PublicDevice = Omit<RemoteDevice, 'key'> & { expiresAt: string | null };
+export type PublicDevice = Omit<RemoteDevice, 'key' | 'retired' | 'bound'> & {
+  expiresAt: string | null;
+};
 
 /** Accesso remoto: relay, canale e dispositivi collegati (`remote.json`). */
 export class RemoteStore {
@@ -109,7 +121,7 @@ export class RemoteStore {
   }
 
   publicDevices(): PublicDevice[] {
-    return this.devices().map(({ key: _, ...d }) => ({
+    return this.devices().map(({ key: _, retired: __, bound: ___, ...d }) => ({
       ...d,
       expiresAt: d.confirmed
         ? null
@@ -125,6 +137,7 @@ export class RemoteStore {
       createdAt: new Date().toISOString(),
       confirmed: false,
       seenAt: null,
+      bound: false,
     };
     this.data = { ...this.data, devices: [...this.devices(), device] };
     this.save();
@@ -136,6 +149,20 @@ export class RemoteStore {
     this.data = {
       ...this.data,
       devices: this.data.devices.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+    };
+    this.save();
+    return true;
+  }
+
+  /** Il dispositivo sostituisce la chiave del QR con la sua: il link non vale più. */
+  bind(id: string, key: string): boolean {
+    const device = this.device(id);
+    if (!device || device.bound) return false;
+    this.data = {
+      ...this.data,
+      devices: this.data.devices.map((d) =>
+        d.id === id ? { ...d, key, bound: true, retired: d.key } : d,
+      ),
     };
     this.save();
     return true;

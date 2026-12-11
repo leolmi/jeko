@@ -70,9 +70,9 @@ Per toglierlo: il cestino accanto al dispositivo. La pagina sul telefono si chiu
 
 ## Da sapere
 
-- **Il PC deve essere acceso e Jeko attivo.** Con dispositivi confermati il servizio non si spegne più da solo alla chiusura della finestra. Con il relay su questo PC, a PC spento la pagina non si raggiunge.
+- **Il PC deve essere acceso e Jeko attivo.** Con dispositivi confermati il servizio non si spegne più da solo alla chiusura della finestra. Con il relay su questo PC, a PC spento la pagina non si raggiunge. Con **Opzioni › Avvia Jeko con Windows** Jeko parte da solo all'accesso, nascosto nella tray.
 - **Chi apre l'indirizzo senza QR** vede la pagina, ma non può fare nulla: senza chiave non legge né manda messaggi, e senza conferma sul PC una chiave non basta.
-- **Non condividere il QR o il link**: contengono la chiave del dispositivo.
+- **Un link, un dispositivo.** Al primo collegamento il dispositivo sostituisce la chiave del QR con una sua: da lì il link non vale più, nemmeno fotografato, e chi lo riapre vede «link già usato». Per collegare un altro dispositivo (o un altro browser) genera un nuovo QR.
 - Dati sul PC, in `%LOCALAPPDATA%\jeko\data`: `remote.json` (canale, segreto, dispositivi con le chiavi) e `relay/channels.json` (solo hash dei token).
 
 ## In alternativa: un relay su un server

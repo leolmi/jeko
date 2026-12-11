@@ -59,7 +59,13 @@ export interface AppOptions {
 const LOCAL_ORIGIN = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 
 export type JekoApp = FastifyInstance & {
-  jeko: { hub: RunnerHub; runs: RunStore; remote: RemoteLink; relay: LocalRelay };
+  jeko: {
+    hub: RunnerHub;
+    runs: RunStore;
+    remote: RemoteLink;
+    relay: LocalRelay;
+    settings: UserSettingsStore;
+  };
 };
 
 export async function buildApp({
@@ -217,5 +223,5 @@ export async function buildApp({
 
   if (adminDir) await app.register(staticRoutes, { root: adminDir });
 
-  return Object.assign(app, { jeko: { hub, runs, remote, relay } }) as unknown as JekoApp;
+  return Object.assign(app, { jeko: { hub, runs, remote, relay, settings } }) as unknown as JekoApp;
 }
