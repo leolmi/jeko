@@ -76,12 +76,20 @@ export const windows: Platform = {
   autostart: windowsAutostart,
 };
 
-/** Script che aspetta la fine del processo `pid` e poi riapre `jeko.exe` da `appDir`. */
+/**
+ * Script che aspetta la fine del processo `pid` e poi riapre `jeko.exe` da `appDir`. Prima chiude
+ * le finestre dell'app rimaste aperte (es. una nella tray non collegata al servizio): girano dal
+ * vecchio eseguibile, ora `jeko.exe.old`, e lo terrebbero bloccato.
+ */
 export function relaunchScript(pid: number, appDir: string, args: readonly string[] = []): string {
   const q = (v: string) => `'${v.replaceAll("'", "''")}'`;
   const list = args.length ? ` -ArgumentList ${args.map(q).join(',')}` : '';
+  const prefix = q(`${join(appDir, '.').replace(/[\\/]+$/, '')}\\`.toLowerCase());
   return [
     `Wait-Process -Id ${pid} -Timeout 120 -ErrorAction SilentlyContinue`,
+    `$left = @(Get-CimInstance Win32_Process -Filter "Name='jeko.exe'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith(${prefix}) })`,
+    `$left | ForEach-Object { Wait-Process -Id $_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }`,
+    `$left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
     `Start-Process -FilePath ${q(join(appDir, 'jeko.exe'))} -WorkingDirectory ${q(appDir)}${list}`,
     '',
   ].join('\r\n');

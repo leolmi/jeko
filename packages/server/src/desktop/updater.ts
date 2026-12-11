@@ -199,6 +199,18 @@ export class Updater {
 }
 
 /**
+ * Libera il nome `<voce>.old`: lo cancella o, se è ancora in uso (un `jeko.exe` di prima rimasto
+ * aperto), lo sposta su un nome libero `<voce>.<ora>.old`, che `cleanup` toglierà più avanti.
+ */
+function freeOld(old: string): void {
+  try {
+    rmSync(old, { recursive: true, force: true });
+  } catch {
+    renameSync(old, `${old.slice(0, -'.old'.length)}.${Date.now()}.old`);
+  }
+}
+
+/**
  * Sostituisce in `target` le voci date con quelle di `source`: la vecchia diventa `<voce>.old`
  * (si rinomina anche un exe in uso), poi si copia la nuova. Al primo errore si torna indietro.
  */
@@ -210,7 +222,7 @@ export function replaceEntries(target: string, source: string, entries: readonly
       if (!existsSync(from)) continue;
       const to = join(target, entry);
       const old = `${to}.old`;
-      rmSync(old, { recursive: true, force: true });
+      freeOld(old);
       const hadOld = existsSync(to);
       if (hadOld) renameSync(to, old);
       done.push({ entry, hadOld });

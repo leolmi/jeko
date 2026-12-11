@@ -1,7 +1,21 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// rmSync spiabile, per simulare un `.old` ancora in uso.
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return { ...fs, rmSync: vi.fn(fs.rmSync) };
+});
 import { Lifecycle } from './lifecycle.js';
 import { parseNeutralinoInfo } from './neutralino.js';
 import { platformFor } from '../../../runner/src/platform/index.js';
@@ -97,6 +111,21 @@ describe('aggiornamento', () => {
     expect(existsSync(join(app, 'server.old'))).toBe(false);
   });
 
+  it('se il .old di prima non si cancella, lo sposta e va avanti', () => {
+    const app = mkdtempSync(join(tmpdir(), 'jeko-app-'));
+    const pkg = mkdtempSync(join(tmpdir(), 'jeko-pkg-'));
+    writeFileSync(join(app, 'jeko.exe'), 'attuale');
+    writeFileSync(join(pkg, 'jeko.exe'), 'nuovo');
+    writeFileSync(join(app, 'jeko.exe.old'), 'ancora aperto');
+    vi.mocked(rmSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    });
+    replaceEntries(app, pkg, ['jeko.exe']);
+    expect(readFileSync(join(app, 'jeko.exe'), 'utf8')).toBe('nuovo');
+    expect(readFileSync(join(app, 'jeko.exe.old'), 'utf8')).toBe('attuale');
+    expect(readdirSync(app).filter((n) => /^jeko\.exe\.\d+\.old$/.test(n))).toHaveLength(1);
+  });
+
   it('trova la release più nuova dal manifest', async () => {
     const fake = (async (url: string) => {
       if (url.includes('/releases/latest'))
@@ -163,6 +192,11 @@ describe('riavvio dopo l’aggiornamento', () => {
     );
     expect(script).toContain("d''Leo");
     expect(script).not.toContain('-ArgumentList');
+    // Prima di riaprire chiude i jeko.exe rimasti della stessa cartella.
+    const stop = script.indexOf('Stop-Process');
+    expect(stop).toBeGreaterThan(0);
+    expect(stop).toBeLessThan(script.indexOf('Start-Process'));
+    expect(script).toContain(`StartsWith(${q(`${dir}\\`.toLowerCase())})`);
   });
 
   it('con l’avvio con Windows riapre jeko.exe con gli argomenti della tray', () => {
