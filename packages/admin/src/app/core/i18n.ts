@@ -29,6 +29,19 @@ const it = {
   'chat.working':
     'vedo se e come si può fare…|sto ragionando…|verifico, abbi pazienza…|vediamo un po’…|' +
     'ci penso…|lasciami ragionare…|ci ragiono…|un attimo che controllo…|ci sto lavorando…',
+  // Cosa sta facendo claude, dall'ultimo strumento usato.
+  'chat.doing.read': 'leggo {what}…',
+  'chat.doing.edit': 'modifico {what}…',
+  'chat.doing.write': 'scrivo {what}…',
+  'chat.doing.run': 'eseguo {what}…',
+  'chat.doing.search': 'cerco «{what}» nei file…',
+  'chat.doing.find': 'cerco i file {what}…',
+  'chat.doing.fetch': 'leggo la pagina {what}…',
+  'chat.doing.web': 'cerco sul web «{what}»…',
+  'chat.doing.agent': 'un agente si occupa di: {what}…',
+  'chat.doing.todo': 'aggiorno la lista delle cose da fare…',
+  'chat.doing.skill': 'uso la skill {what}…',
+  'chat.doing.tool': '{tool}: {what}…',
   'chat.queued': 'In attesa: nel progetto c’è già un task aperto',
   'chat.project': 'Progetto:',
   'chat.actions': 'Altre azioni',
@@ -757,6 +770,18 @@ const en: Record<I18nKey, string> = {
   'chat.working':
     'seeing if and how it can be done…|thinking it over…|checking, bear with me…|let’s see…|' +
     'let me think…|give me a moment to think…|working it out…|let me check…|on it…',
+  'chat.doing.read': 'reading {what}…',
+  'chat.doing.edit': 'editing {what}…',
+  'chat.doing.write': 'writing {what}…',
+  'chat.doing.run': 'running {what}…',
+  'chat.doing.search': 'searching files for “{what}”…',
+  'chat.doing.find': 'looking for files {what}…',
+  'chat.doing.fetch': 'reading the page {what}…',
+  'chat.doing.web': 'searching the web for “{what}”…',
+  'chat.doing.agent': 'an agent is on it: {what}…',
+  'chat.doing.todo': 'updating the to-do list…',
+  'chat.doing.skill': 'using the skill {what}…',
+  'chat.doing.tool': '{tool}: {what}…',
   'chat.queued': 'Waiting: the project already has an open task',
   'chat.project': 'Project:',
   'chat.actions': 'More actions',

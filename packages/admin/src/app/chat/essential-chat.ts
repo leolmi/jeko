@@ -56,7 +56,7 @@ import {
   sessionFill,
 } from './essential-items';
 import { PromptCard } from './prompt-card';
-import { nextPhrase, workingPhrases } from './working-phrase';
+import { currentDoing, nextPhrase, workingPhrases } from './working-phrase';
 
 /** Ogni quanto cambia la frase di attesa. */
 const PHRASE_MS = 6000;
@@ -438,6 +438,9 @@ export class EssentialChat {
   /** Frase di attesa mostrata mentre claude lavora: una a caso, cambiata ogni tanto. */
   private readonly phrase = signal(-1);
   protected readonly workingText = computed(() => {
+    // Se claude sta usando uno strumento, la frase dice cosa fa; altrimenti una di attesa.
+    const doing = currentDoing(this.head());
+    if (doing) return this.i18n.t(doing.key, { what: doing.what, tool: doing.tool });
     const list = workingPhrases(this.i18n.t('chat.working'));
     return list[Math.max(0, this.phrase()) % list.length];
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { nextPhrase, workingPhrases } from './working-phrase';
+import type { RunDetail } from '@jeko/shared';
+import { currentDoing, nextPhrase, workingPhrases } from './working-phrase';
 
 describe('frasi di attesa della chat', () => {
   it('separa le frasi con |', () => {
@@ -20,5 +21,46 @@ describe('frasi di attesa della chat', () => {
       }
     expect(nextPhrase(4, -1, () => 0.99)).toBe(3);
     expect(nextPhrase(1, 0)).toBe(0);
+  });
+});
+
+describe('azione in corso di claude', () => {
+  type Ev = Record<string, unknown>;
+  const run = (...events: Ev[]) =>
+    ({
+      events: events.map((event, seq) => ({ seq, at: '', event: { runId: 'r', ...event } })),
+    }) as unknown as RunDetail;
+  const started = { type: 'step.started', stepId: 's' };
+  const tool = (name: string, text: string) => ({
+    type: 'agent.activity',
+    stepId: 's',
+    kind: 'tool',
+    tool: name,
+    text,
+  });
+
+  it("dice l'ultimo strumento usato, coi file per nome", () => {
+    expect(currentDoing(run(started, tool('Read', 'C:\\a\\src\\app.ts')))).toEqual({
+      key: 'chat.doing.read',
+      what: 'app.ts',
+      tool: 'Read',
+    });
+    expect(currentDoing(run(started, tool('Bash', 'npm test')))?.what).toBe('npm test');
+    expect(currentDoing(run(started, tool('mcp__jeko__open_with', 'x')))).toEqual({
+      key: 'chat.doing.tool',
+      what: 'x',
+      tool: 'open_with',
+    });
+  });
+
+  it('nessuna azione dopo un testo, a passo chiuso o senza oggetto', () => {
+    const text = { type: 'agent.activity', stepId: 's', kind: 'text', text: 'ok' };
+    expect(currentDoing(run(started, tool('Read', 'a.ts'), text))).toBeNull();
+    expect(
+      currentDoing(run(started, tool('Read', 'a.ts'), { type: 'step.finished', stepId: 's' })),
+    ).toBeNull();
+    expect(currentDoing(run(started, tool('Grep', '')))).toBeNull();
+    expect(currentDoing(run(started, tool('TodoWrite', '')))?.key).toBe('chat.doing.todo');
+    expect(currentDoing(null)).toBeNull();
   });
 });
