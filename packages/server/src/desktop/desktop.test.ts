@@ -17,7 +17,7 @@ vi.mock('node:fs', async (original) => {
   return { ...fs, rmSync: vi.fn(fs.rmSync) };
 });
 import { Lifecycle } from './lifecycle.js';
-import { parseNeutralinoInfo } from './neutralino.js';
+import { NeutralinoLink, parseNeutralinoInfo } from './neutralino.js';
 import { platformFor } from '../../../runner/src/platform/index.js';
 import { relaunchShell, shQuote } from '../../../runner/src/platform/posix.js';
 import { relaunchScript } from '../../../runner/src/platform/windows.js';
@@ -312,6 +312,36 @@ describe('finestre dell’app e tray', () => {
     l.close();
     expect(wins.count).toBe(0);
     expect(onClosed).toHaveBeenCalled();
+  });
+
+  it('chiude la finestra anche se la connessione è ancora in apertura', () => {
+    const sent: string[] = [];
+    let open: (() => void) | undefined;
+    class FakeWs {
+      static OPEN = 1;
+      readyState = 0;
+      addEventListener(type: string, h: () => void) {
+        if (type === 'open')
+          open = () => {
+            this.readyState = 1;
+            h();
+          };
+      }
+      send(msg: string) {
+        sent.push(msg);
+      }
+    }
+    vi.stubGlobal('WebSocket', FakeWs);
+    try {
+      const link = new NeutralinoLink(info, { warn: () => {} });
+      link.connect();
+      link.exit();
+      expect(sent).toEqual([]);
+      open!();
+      expect(sent.map((m) => (JSON.parse(m) as { method: string }).method)).toEqual(['app.exit']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('visibile se almeno una finestra lo è, o se non risponde', async () => {

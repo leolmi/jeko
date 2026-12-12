@@ -136,9 +136,11 @@ export class NeutralinoLink {
     return typeof d?.returnValue === 'boolean' ? d.returnValue : null;
   }
 
-  /** Chiude l'app Neutralino (la finestra). */
+  /**
+   * Chiude l'app Neutralino (la finestra). Se la connessione è ancora in apertura (finestra
+   * appena collegata) la chiamata parte appena si apre.
+   */
   exit(): void {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
     void this.call('app.exit', { code: 0 });
   }
 
